@@ -2,7 +2,7 @@
   "format": 2,
   "id": "omni-controls",
   "name": "Omni Controls",
-  "version": "1.36.30",
+  "version": "1.0.0",
   "author": "Omni Controls",
   "description": "Controls between the classic and the modern games. Presets: Vanilla, the original game. Vanilla Plus, the first game's feel improved with Up Your Arsenal's snappier movement, no strafing. Vanilla Plus + Strafe, adds Up Your Arsenal's L2 strafing and its strafe flips. Modern, adds the lock-strafe camera, crosshairs, R2 to shoot, quick wrench throws and the R1 combo button. Every toggle can also be set on its own.",
   "license": "GPL-3.0-or-later",
