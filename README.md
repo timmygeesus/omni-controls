@@ -4,6 +4,8 @@ An OpenRAC mod for Ratchet & Clank (PS2, PAL and NTSC-U) that makes the first ga
 responsive and adds the control schemes of the newer games, while keeping it the first game at
 heart. Every feature is its own setting, so you can make it your own.
 
+Designed with a controller in mind. It's built around a gamepad's analog sticks and buttons, and hasn't been designed or tested for mouse and keyboard.
+
 ## Presets
 
 Pick one in the launcher, then change any setting you like:
