@@ -1,0 +1,333 @@
+{
+  "format": 2,
+  "id": "omni-controls",
+  "name": "Omni Controls",
+  "version": "1.36.30",
+  "author": "Omni Controls",
+  "description": "Controls between the classic and the modern games. Presets: Vanilla, the original game. Vanilla Plus, the first game's feel improved with Up Your Arsenal's snappier movement, no strafing. Vanilla Plus + Strafe, adds Up Your Arsenal's L2 strafing and its strafe flips. Modern, adds the lock-strafe camera, crosshairs, R2 to shoot, quick wrench throws and the R1 combo button. Every toggle can also be set on its own.",
+  "license": "GPL-3.0-or-later",
+  "api": "1.12",
+  "multiplayer": "input",
+  "games": {
+    "rac1": [
+      "pal",
+      "ntsc"
+    ]
+  },
+  "conflicts": [
+    {
+      "id": "lock-strafe",
+      "reason": "both strafe on L2 and R2"
+    },
+    {
+      "id": "rac1-no-crouch",
+      "reason": "Omni Controls has No Crouch built in"
+    },
+    {
+      "id": "rac1-throw-swing",
+      "reason": "Omni Controls has the throw swing built in"
+    },
+    {
+      "id": "uya-movement",
+      "reason": "the older install of this mod (Hybrid Controls): remove it"
+    }
+  ],
+  "hooks": [
+    "rac1.player.update_motion_input",
+    "rac1.player.turn_to_heading",
+    "rac1.player.approach_speed",
+    "rac1.player.set_planar_velocity",
+    "rac1.pad.process_report",
+    "rac1.camera.follow.apply_overrides",
+    "rac1.player.advance_animation",
+    "rac1.player.update",
+    "rac1.player.update_equipped_items",
+    "rac1.player.enter_move_state",
+    "rac1.player.update_movement",
+    "rac1.player.steer_planar_velocity",
+    "rac1.level.update_play",
+    "rac1.weapon.blaster.pick_target",
+    "rac1.weapon.ryno.pick_target",
+    "rac1.weapon.gold_devastator.pick_target"
+  ],
+  "settings": [
+    {
+      "key": "uya_movement",
+      "name": "UYA movement",
+      "type": "bool",
+      "default": true,
+      "section": "Movement",
+      "description": "Up Your Arsenal's running, air control, stick push and air steering. Off: as the first game."
+    },
+    {
+      "key": "keep_momentum",
+      "name": "Momentum kept in jumps",
+      "type": "bool",
+      "default": true,
+      "section": "Movement",
+      "description": "A custom improvement, not from Up Your Arsenal: Ratchet keeps his running speed into and out of jumps. It doesn't change the game's challenge, but makes getting around substantially more satisfying. Off: as the first game."
+    },
+    {
+      "key": "firing_fixes",
+      "name": "More responsive firing",
+      "type": "bool",
+      "default": true,
+      "section": "Movement",
+      "description": "No camera lock or slow turning while firing (Pyrocitor, Suck Cannon), and you can double jump while holding fire. Off: as the first game."
+    },
+    {
+      "key": "uya_wrench",
+      "name": "UYA wrench",
+      "type": "bool",
+      "default": true,
+      "section": "Movement",
+      "description": "On: UYA's quicker wrench combos (the next hit starts sooner when you mash Square), and its timing for remembered presses and the hyper-strike. Off: the first game's wrench timing. Damage is the same either way."
+    },
+    {
+      "key": "uya_jump_height",
+      "name": "UYA jump height",
+      "type": "choice",
+      "default": "heli",
+      "section": "Movement",
+      "description": "Up Your Arsenal's jumps: they leave the ground at once, a tap of X while running goes as high as standing, a held X goes a little higher, and the double jump pushes up as hard as with the Heli-Pack. After the Heli-Pack (default): the first game's jumps until you unlock the Heli-Pack, then UYA's whichever pack you wear, so the game's progression is kept. From the start: UYA's from the beginning (some early gaps and ledges may become easier). Off: the first game's jumps exactly.",
+      "choices": [
+        {
+          "value": "off",
+          "name": "Off"
+        },
+        {
+          "value": "always",
+          "name": "From the start"
+        },
+        {
+          "value": "heli",
+          "name": "After the Heli-Pack"
+        }
+      ]
+    },
+    {
+      "key": "uya_strafe",
+      "name": "UYA strafing (L2)",
+      "type": "bool",
+      "default": true,
+      "section": "Strafing and camera",
+      "description": "Hold L2 to strafe as in Up Your Arsenal, the hips twisting walking backwards too. Off: as the first game (L2 and L1 look around)."
+    },
+    {
+      "key": "flips",
+      "name": "UYA strafe flips",
+      "type": "bool",
+      "default": false,
+      "section": "Strafing and camera",
+      "description": "The strafe flip behaviour and animations seen in Up Your Arsenal: X while strafing flips him the way the stick points. Needs UYA strafing. Off: as the first game."
+    },
+    {
+      "key": "uya_lock_strafe",
+      "name": "UYA lock-strafe camera",
+      "type": "bool",
+      "default": true,
+      "section": "Strafing and camera",
+      "description": "While strafing with L2, the camera locks behind Ratchet as in Up Your Arsenal, with a modern stick, staying level through high jumps, and the guns aim up and down at the screen's middle. Needs UYA strafing (L2). Off: the game's camera while strafing."
+    },
+    {
+      "key": "lock_camera",
+      "name": "Crosshairs when strafing",
+      "type": "bool",
+      "default": true,
+      "section": "Strafing and camera",
+      "description": "A crosshair in the middle of the screen while strafing with L2, with either camera (the traditional strafe or the lock-strafe camera), and the guns aim up and down at it. Needs UYA strafing (L2)."
+    },
+    {
+      "key": "uya_camera",
+      "name": "UYA camera",
+      "type": "bool",
+      "default": true,
+      "section": "Strafing and camera",
+      "description": "On: UYA's camera feel: turn speed (172 degrees a second on the default camera speed), the right stick's smoothing, how the up/down tilt moves and eases back, how the camera trails behind Ratchet, and its recentring after sharp turns. Off: the first game's camera exactly."
+    },
+    {
+      "key": "target_reticles",
+      "name": "Target reticles",
+      "type": "choice",
+      "default": "shown",
+      "section": "Weapons",
+      "description": "The green reticles weapons put on the enemy they lock onto (Blaster, Devastator, R.Y.N.O.). Shown: as the first game. Hidden: the weapons still lock on and aim for you, only the reticles are gone. Off: no lock-on at all and no reticles; shots go where you aim. Drones and the Glove of Doom still find enemies themselves.",
+      "choices": [
+        {
+          "value": "shown",
+          "name": "Shown (lock-on)"
+        },
+        {
+          "value": "hidden",
+          "name": "Hidden (lock-on still on)"
+        },
+        {
+          "value": "off",
+          "name": "Off (no lock-on, no reticles)"
+        }
+      ]
+    },
+    {
+      "key": "r2_shoot",
+      "name": "R2 shoots",
+      "type": "bool",
+      "default": true,
+      "section": "Weapons",
+      "description": "R2 fires your weapon or uses your gadget (Circle still works too)."
+    },
+    {
+      "key": "quick_throw",
+      "name": "L2 + Square wrench throw",
+      "type": "bool",
+      "default": true,
+      "section": "Extra features",
+      "description": "Inspired by the modern Ratchet & Clank games: while strafing with L2, Square throws the wrench at the crosshair without stopping, his top half swinging while his legs keep going. Needs UYA strafing. Off: as the first game."
+    },
+    {
+      "key": "r1_button",
+      "name": "R1 button",
+      "type": "choice",
+      "default": "combo",
+      "section": "Extra features",
+      "description": "Crouch: as the first game. Pack jump (crouch disabled), inspired by the modern Ratchet & Clank games: R1 alone does the Heli-Pack or Thruster-Pack long jump (running) or high jump (standing). Combo button (crouch disabled), inspired by A Crack in Time's wrench throw and the modern titles: R1 + Square throws the wrench straight ahead without stopping, R1 + X does the pack's long or high jump.",
+      "choices": [
+        {
+          "value": "crouch",
+          "name": "Crouch"
+        },
+        {
+          "value": "pack_jump",
+          "name": "Pack jump (crouch disabled)"
+        },
+        {
+          "value": "combo",
+          "name": "Combo button (crouch disabled)"
+        }
+      ]
+    },
+    {
+      "key": "aim_laser",
+      "name": "Aim laser",
+      "type": "bool",
+      "default": false,
+      "section": "Debug",
+      "description": "For testing the crosshair aim. While L2 strafes: a thin line from where the shot leaves to the point it is aimed at (the centre of the crosshair), with a small ball at each end: red from a gun's muzzle, yellow from the wrench in his hand (where an L2 + Square throw would go), a green ball alone with neither. The balls are sized like real objects, smaller when far away, but show through walls. Changes nothing about the aim itself.",
+      "multiplayer": "own"
+    },
+    {
+      "key": "info_panel",
+      "name": "Info panel",
+      "type": "bool",
+      "default": false,
+      "section": "Debug",
+      "description": "A small box in the corner showing Ratchet's state, speed, stick, whether the strafe and the L2 view are on, the item in hand, and the last thing the mod did (like a plain jump or a wrench chain). Changes nothing in the game.",
+      "multiplayer": "own"
+    },
+    {
+      "key": "wrench_ghost",
+      "name": "Ghost wrench",
+      "type": "bool",
+      "default": false,
+      "section": "Debug",
+      "description": "For studying the wrench throw: the thrown wrench flies straight through walls and floors instead of bouncing off them (it still hits enemies), and a bright marker and trail show where it is and where it went, drawn over everything. It still clinks at each wall it passes.",
+      "multiplayer": "own"
+    },
+    {
+      "key": "trace",
+      "name": "Trace",
+      "type": "bool",
+      "default": true,
+      "section": "Debug",
+      "description": "For bug reports: writes what the mod does to the game's log: state, weapon and level changes as they happen. Press L3 and R3 together (click both sticks) the moment something looks wrong: it writes MARK with a snapshot and the two seconds before and after, so the moment can be found at once.",
+      "multiplayer": "own"
+    },
+    {
+      "key": "trace_frames",
+      "name": "Trace every frame",
+      "type": "bool",
+      "default": false,
+      "section": "Debug",
+      "description": "With Trace on: also writes a line for every frame (large logs). Only needed when asked for; the mark (L3 + R3) already writes two seconds either side.",
+      "multiplayer": "own"
+    }
+  ],
+  "presets": [
+    {
+      "id": "vanilla",
+      "name": "Vanilla",
+      "values": {
+        "uya_movement": false,
+        "keep_momentum": false,
+        "firing_fixes": false,
+        "uya_wrench": false,
+        "uya_jump_height": "off",
+        "uya_strafe": false,
+        "flips": false,
+        "uya_lock_strafe": false,
+        "lock_camera": false,
+        "uya_camera": false,
+        "r2_shoot": false,
+        "quick_throw": false,
+        "r1_button": "crouch"
+      }
+    },
+    {
+      "id": "vanilla_plus",
+      "name": "Vanilla Plus",
+      "values": {
+        "uya_movement": true,
+        "keep_momentum": true,
+        "firing_fixes": true,
+        "uya_wrench": true,
+        "uya_jump_height": "heli",
+        "uya_strafe": false,
+        "flips": false,
+        "uya_lock_strafe": false,
+        "lock_camera": false,
+        "uya_camera": true,
+        "r2_shoot": false,
+        "quick_throw": false,
+        "r1_button": "crouch"
+      }
+    },
+    {
+      "id": "vanilla_plus_strafe",
+      "name": "Vanilla Plus + Strafe",
+      "values": {
+        "uya_movement": true,
+        "keep_momentum": true,
+        "firing_fixes": true,
+        "uya_wrench": true,
+        "uya_jump_height": "heli",
+        "uya_strafe": true,
+        "flips": true,
+        "uya_lock_strafe": false,
+        "lock_camera": false,
+        "uya_camera": true,
+        "r2_shoot": false,
+        "quick_throw": false,
+        "r1_button": "crouch"
+      }
+    },
+    {
+      "id": "default",
+      "name": "Modern",
+      "values": {
+        "uya_movement": true,
+        "keep_momentum": true,
+        "firing_fixes": true,
+        "uya_wrench": true,
+        "uya_jump_height": "heli",
+        "uya_strafe": true,
+        "flips": false,
+        "uya_lock_strafe": true,
+        "lock_camera": true,
+        "uya_camera": true,
+        "r2_shoot": true,
+        "quick_throw": true,
+        "r1_button": "combo"
+      }
+    }
+  ],
+  "homepage": "https://github.com/timmygeesus/omni-controls"
+}

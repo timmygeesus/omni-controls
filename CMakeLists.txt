@@ -1,0 +1,106 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Omni Controls: build file. Mostly the OpenRAC SDK's mod template, plus the tests.
+#
+#   python3 tools/fetch_sdk.py          fetch the SDK version sdk.lock names, into .sdk/
+#   cmake -S . -B build -G Ninja && cmake --build build && ctest --test-dir build
+#   python3 .sdk/openrac-mod-sdk-*/tools/package_mod.py build/package/uya_movement -o dist
+#
+# (The library target keeps its first name, uya_movement, so packages and the DLL name stay the same.)
+cmake_minimum_required(VERSION 3.20)
+project(uya_movement LANGUAGES C CXX)
+
+# Where the SDK is: .sdk/ by default; -DOPENRAC_SDK=<unpacked SDK> or -DOpenRACMod_DIR=<dir>/cmake
+# point elsewhere.
+if(NOT OpenRACMod_DIR)
+  if(DEFINED OPENRAC_SDK)
+    set(OpenRACMod_DIR "${OPENRAC_SDK}/cmake")
+  else()
+    file(READ "${CMAKE_CURRENT_SOURCE_DIR}/sdk.lock" lock)
+    string(JSON sdk_version GET "${lock}" version)
+    set(OpenRACMod_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.sdk/openrac-mod-sdk-${sdk_version}/cmake")
+    # Not fetched yet: say how, rather than failing later with a confusing error.
+    if(NOT EXISTS "${OpenRACMod_DIR}/OpenRACModConfig.cmake")
+      message(FATAL_ERROR "No OpenRAC mod SDK ${sdk_version}: run python3 tools/fetch_sdk.py first "
+                          "(or pass -DOPENRAC_SDK=<an unpacked SDK>)")
+    endif()
+  endif()
+endif()
+# openrac_add_mod and the OpenRAC::mod target come from the SDK.
+find_package(OpenRACMod 1.0 REQUIRED)
+include(CTest)
+
+# The mod: its sources and the manifest packaged beside it.
+openrac_add_mod(uya_movement MANIFEST openrac-mod.json
+                SOURCES src/mod.cpp src/rac1/game.cpp src/rac1/extras.cpp
+                        src/rac1/throw_swing.cpp src/rac1/lock_cam.cpp src/rac1/debug_view.cpp
+                        src/rac1/wrench_ghost.cpp)
+# Includes are relative to src/.
+target_include_directories(uya_movement PRIVATE src)
+# Warnings on; no fused multiply-add, so float results match the game's own maths.
+if(MSVC)
+  target_compile_options(uya_movement PRIVATE /W4 /fp:precise)
+else()
+  target_compile_options(uya_movement PRIVATE -Wall -Wextra -ffp-contract=off)
+endif()
+
+# Tests (on unless -DBUILD_TESTING=OFF).
+if(BUILD_TESTING)
+
+  # Small unit tests: the throw pose maths and UYA's jump numbers.
+  add_executable(uya_movement_throw_pose_test tests/throw_pose_test.cpp)
+  target_include_directories(uya_movement_throw_pose_test PRIVATE src tests)
+  add_test(NAME uya_movement_throw_pose COMMAND uya_movement_throw_pose_test)
+  add_executable(uya_movement_uya_test tests/uya_test.c)
+  target_include_directories(uya_movement_uya_test PRIVATE src tests)
+  set_target_properties(uya_movement_uya_test PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
+  if(NOT MSVC)
+    target_compile_options(uya_movement_uya_test PRIVATE -Wall -Wextra -ffp-contract=off)
+  endif()
+  if(UNIX)
+    target_link_libraries(uya_movement_uya_test PRIVATE m)
+  endif()
+  add_test(NAME uya_movement_uya COMMAND uya_movement_uya_test)
+
+  # The hook recorder: the built library in a stand-in game, seeded random ticks through every
+  # hook, for several setting combinations on both discs; must print exactly tests/sim/baseline.txt.
+  if(NOT MSVC)
+    add_executable(omni_hook_sim tests/sim/hook_sim.c)
+    target_include_directories(omni_hook_sim PRIVATE src)
+    set_target_properties(omni_hook_sim PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
+    target_compile_options(omni_hook_sim PRIVATE -O2 -ffp-contract=off)
+    target_link_libraries(omni_hook_sim PRIVATE OpenRAC::mod ${CMAKE_DL_LIBS} m)
+    add_dependencies(omni_hook_sim uya_movement)
+    add_test(NAME omni_hooks COMMAND ${CMAKE_COMMAND} -DPROG=$<TARGET_FILE:omni_hook_sim>
+             -DARG=$<TARGET_FILE:uya_movement> -DWANT=${CMAKE_CURRENT_SOURCE_DIR}/tests/sim/baseline.txt
+             -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/compare.cmake)
+  endif()
+
+  # The rewrite's safety net: every movement decision and constant must print exactly what the
+  # recording (tests/golden/*.txt) holds.
+  foreach(name golden_gen constants_gen)
+    add_executable(omni_${name} tests/golden/${name}.c)
+    target_include_directories(omni_${name} PRIVATE src tests)
+    set_target_properties(omni_${name} PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
+    if(MSVC)
+      target_compile_options(omni_${name} PRIVATE /fp:precise)
+    else()
+      target_compile_options(omni_${name} PRIVATE -O0 -ffp-contract=off)
+    endif()
+    if(UNIX)
+      target_link_libraries(omni_${name} PRIVATE m)
+    endif()
+  endforeach()
+  if(NOT MSVC)
+    add_test(NAME omni_golden COMMAND ${CMAKE_COMMAND} -DPROG=$<TARGET_FILE:omni_golden_gen>
+             -DWANT=${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/baseline.txt -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/compare.cmake)
+    add_test(NAME omni_constants COMMAND ${CMAKE_COMMAND} -DPROG=$<TARGET_FILE:omni_constants_gen>
+             -DWANT=${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/constants.txt -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/compare.cmake)
+  endif()
+
+  # The manifest against the code. Runs only when Python is found.
+  find_package(Python3 COMPONENTS Interpreter)
+  if(Python3_FOUND)
+    add_test(NAME omni_manifest
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/manifest_check.py)
+  endif()
+endif()
