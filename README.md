@@ -98,7 +98,3 @@ Written to be read: if you're making your own OpenRAC mod, feel free to borrow t
 
 Native OpenRAC mod (C++). `python3 tools/fetch_sdk.py`, then `cmake -B build && cmake --build build`;
 `ctest` in `build` runs the tests. Pushing a tag `v<version>` builds and publishes a release.
-
-## Credits and forks
-
-Omni Controls is free and open source under the GPL-3.0 license (see LICENSE). You are welcome to learn from it, fork it or build on it. If you do, please credit Omni Controls and link back to this repository. Thank you!
