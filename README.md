@@ -72,28 +72,6 @@ Omni Controls is updated gradually based on player feedback: open an issue with 
 changed. Turning on **Trace** in the mod's Debug settings writes a detailed log that helps with bug
 reports.
 
-## How the code is organised
-
-Written to be read: if you're making your own OpenRAC mod, feel free to borrow the structure.
-**[MODDING_NOTES.md](MODDING_NOTES.md)** collects what this mod worked out about how the game runs inside
-(tick order, safe ways to change the game's decisions, the controller, camera, weapons, animation).
-
-- **`src/rac1/move/`**: the movement *decisions* (running, air control, strafing, camera, wrench timing) as
-  plain functions. They take numbers in and give numbers back, with no game memory involved, so they
-  can be tested on their own.
-- **`src/rac1/game.cpp`**: the connection to the game. Each hook reads Ratchet's state from memory,
-  asks a `move/` function what Up Your Arsenal would do, and writes the answer back, or nudges the
-  game's own code into making that choice.
-- **`src/rac1/data/`**: where things are in memory (`addresses.h`, `memory.h`) and each game's own
-  numbers (`rac1_numbers.h` for this game, `rac2_numbers.h` for Going Commando / UYA).
-- **`src/rac1/extras.cpp`, `lock_cam.cpp`, `throw_swing.cpp`**: the extra features (R1 button,
-  L2 + Square throw, the lock-strafe camera and crosshairs, target reticles).
-- **Setting groups**: one launcher toggle can switch on several internal switches; the block marked
-  `==== Setting groups ====` in `game.cpp` shows each one, so a group can be split again.
-- **`tests/`**: `golden/` records every decision's output, `sim/` runs the built mod in a stand-in
-  game and records everything it does, and `manifest_check.py` checks the launcher settings match
-  the code. If any behaviour changes, a test says exactly where.
-
 ## Building
 
 Native OpenRAC mod (C++). `python3 tools/fetch_sdk.py`, then `cmake -B build && cmake --build build`;
