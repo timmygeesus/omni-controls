@@ -9,7 +9,6 @@
 #include <string>
 
 #include "rac1/lock_cam.h"
-#include "rac1/wrench_ghost.h"
 
 namespace omni_controls::rac1::debug_view {
 
@@ -17,18 +16,21 @@ namespace {
 
 bool g_laser = false;
 bool g_panel = false;
-bool g_ghost = false;
+bool g_label = false;
+bool g_spheres = false;
+Sphere g_sphere[kSphereMax];
+int g_sphere_count = 0;
+Line g_line[kLineMax];
+int g_line_count = 0;
 std::string g_panel_text;
+std::string g_label_text[kLabelCount];
 
 constexpr std::uint32_t kGreen = 0x40FF40E0u;
 constexpr std::uint32_t kRed = 0xFF3030E0u;
 constexpr std::uint32_t kYellow = 0xFFD030E0u;
 constexpr std::uint32_t kLabel = 0xFFFFFFFFu;
 constexpr std::uint32_t kPanelBack = 0x000000A0u;
-constexpr std::uint32_t kCyan = 0x30F0FFF0u;
 
-// How long the ghost wrench's trail stays after it is caught, in hero ticks (about two seconds).
-constexpr int kTrailShowTicks = 120;
 
 
 void dot(const openrac_overlay* o, float x, float y, float size, std::uint32_t rgba) {
@@ -69,19 +71,6 @@ void world_sphere(const openrac_overlay* o, const float p[3], float radius, cons
     }
 }
 
-// A square marker on a point in the level, with a label beside it (the ghost wrench).
-void world_marker(const openrac_overlay* o, const float p[3], std::uint32_t rgba, const std::string& label) {
-    float sx = 0.0f, sy = 0.0f;
-    if (!o->project(o->context, p, &sx, &sy)) {
-        return;
-    }
-    dot(o, sx, sy, 7.0f, 0x000000C0u);
-    dot(o, sx, sy, 5.0f, rgba);
-    if (!label.empty()) {
-        o->text(o->context, sx + 6.0f, sy - 4.0f, 8.0f, kLabel, label.c_str());
-    }
-}
-
 // The size of the laser's end balls in the level, in units (Ratchet is about 1.7 tall).
 constexpr float kBallRadius = 0.08f;
 
@@ -99,30 +88,43 @@ void draw_aim(const openrac_overlay* o, const lock_cam::AimRecord& r, std::uint3
 void draw_laser(const openrac_overlay* o) {
     const std::uint32_t now = lock_cam::aim_ticks();
     const lock_cam::AimRecord& aim = lock_cam::last_aim();
-    // This tick's (or the last tick's) aim, while L2 is held: it goes when L2 is let go.
+    // This tick's (or the last tick's) aim, while the strafe button is held: it goes when that is let go.
     if (aim.valid && now - aim.tick <= 1) {
         draw_aim(o, aim, aim.wrench ? kYellow : aim.shot ? kRed : kGreen);
     }
 }
 
-void draw_ghost(const openrac_overlay* o) {
-    const wrench_ghost::Trail& t = wrench_ghost::trail();
-    if (t.count == 0 || (!t.flying && t.ticks_since > kTrailShowTicks)) {
-        return;
-    }
-    for (int i = 0; i < t.count; ++i) {
-        float sx = 0.0f, sy = 0.0f;
-        if (o->project(o->context, t.points[i], &sx, &sy)) {
-            dot(o, sx, sy, 3.0f, kCyan);
+// A wire sphere in the level: three circles round it (level, and the two upright ones), each a ring
+// of dots, so its size and place read from any side.
+void world_wire_sphere(const openrac_overlay* o, const Sphere& s) {
+    constexpr int kPoints = 40;
+    for (int axis = 0; axis < 3; ++axis) {
+        for (int i = 0; i < kPoints; ++i) {
+            const float a = 6.2831853f * static_cast<float>(i) / kPoints;
+            float p[3] = {s.centre[0], s.centre[1], s.centre[2]};
+            p[axis] += std::cos(a) * s.radius;
+            p[(axis + 1) % 3] += std::sin(a) * s.radius;
+            float sx = 0.0f, sy = 0.0f;
+            if (o->project(o->context, p, &sx, &sy)) {
+                dot(o, sx, sy, 2.0f, s.rgba);
+            }
         }
     }
-    const float* last = t.points[t.count - 1];
-    world_marker(o, last, kCyan, t.flying ? "wrench" : "wrench (caught)");
 }
 
-void draw_panel(const openrac_overlay* o) {
+void draw_spheres(const openrac_overlay* o) {
+    for (int i = 0; i < g_sphere_count; ++i) {
+        world_wire_sphere(o, g_sphere[i]);
+    }
+    for (int i = 0; i < g_line_count; ++i) {
+        world_line(o, g_line[i].from, g_line[i].to, g_line[i].rgba, 1.5f, 48);
+    }
+}
+
+// Returns how far down the screen it reaches (0: not drawn).
+float draw_panel(const openrac_overlay* o) {
     if (g_panel_text.empty()) {
-        return;
+        return 0.0f;
     }
     constexpr float kLine = 9.0f;
     constexpr float kX = 6.0f, kY = 6.0f;
@@ -152,6 +154,26 @@ void draw_panel(const openrac_overlay* o) {
         o->text(o->context, kX, kY + i * kLine, kLine - 1.0f, kLabel, line.c_str());
         start = end + 1;
     }
+    return kY + lines * kLine + 4.0f;
+}
+
+// The browsers' lines, under the info panel if that is drawn.
+void draw_labels(const openrac_overlay* o, float top) {
+    constexpr float kHeight = 12.0f;
+    float y = top + 6.0f;
+    for (const std::string& line : g_label_text) {
+        if (line.empty()) {
+            continue;
+        }
+        const float x = 6.0f;
+        float wide = o->text_width ? o->text_width(o->context, kHeight, line.c_str()) : 0.0f;
+        if (wide <= 0.0f) {
+            wide = 300.0f;
+        }
+        o->rect(o->context, x - 3.0f, y - 2.0f, wide + 6.0f, kHeight + 4.0f, kPanelBack);
+        o->text(o->context, x, y, kHeight, kLabel, line.c_str());
+        y += kHeight + 6.0f;
+    }
 }
 
 void draw(void* /*user*/, const openrac_overlay* o) {
@@ -161,28 +183,35 @@ void draw(void* /*user*/, const openrac_overlay* o) {
     if (g_laser) {
         draw_laser(o);
     }
-    if (g_ghost) {
-        draw_ghost(o);
+    if (g_spheres) {
+        draw_spheres(o);
     }
-    if (g_panel) {
-        draw_panel(o);
+    const float panel_bottom = g_panel ? draw_panel(o) : 0.0f;
+    if (g_label) {
+        draw_labels(o, panel_bottom);
     }
 }
 
 }  // namespace
 
-bool load(openrac::Mod& mod, bool aim_laser, bool info_panel, bool wrench_ghost) {
+bool load(openrac::Mod& mod, bool aim_laser, bool info_panel, bool labels, bool shapes) {
     g_laser = aim_laser;
+    g_spheres = shapes;
+    g_sphere_count = 0;
+    g_line_count = 0;
     g_panel = info_panel;
-    g_ghost = wrench_ghost;
+    g_label = labels;
     g_panel_text.clear();
+    for (std::string& line : g_label_text) {
+        line.clear();
+    }
     lock_cam::set_probe(aim_laser);
-    if (!aim_laser && !info_panel && !wrench_ghost) {
+    if (!aim_laser && !info_panel && !labels && !shapes) {
         return true;
     }
     if (!mod.on_overlay(draw)) {
         mod.warn("The debug views need a newer OpenRAC (on-screen drawing): they stay off.");
-        g_laser = g_panel = g_ghost = false;
+        g_laser = g_panel = g_label = g_spheres = false;
         lock_cam::set_probe(false);
         return false;
     }
@@ -190,5 +219,25 @@ bool load(openrac::Mod& mod, bool aim_laser, bool info_panel, bool wrench_ghost)
 }
 
 void set_panel(const std::string& text) { g_panel_text = text; }
+
+void set_spheres(const Sphere* spheres, int count) {
+    g_sphere_count = 0;
+    for (int i = 0; i < count && i < kSphereMax; ++i) {
+        g_sphere[g_sphere_count++] = spheres[i];
+    }
+}
+
+void set_lines(const Line* lines, int count) {
+    g_line_count = 0;
+    for (int i = 0; i < count && i < kLineMax; ++i) {
+        g_line[g_line_count++] = lines[i];
+    }
+}
+
+void set_label(Label which, const std::string& text) {
+    if (which >= 0 && which < kLabelCount) {
+        g_label_text[which] = text;
+    }
+}
 
 }  // namespace omni_controls::rac1::debug_view

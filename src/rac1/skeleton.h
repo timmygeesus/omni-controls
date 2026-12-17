@@ -6,18 +6,19 @@
 //
 // The key format (a 0x10-byte header, then a quaternion of four s16 per joint, then translation
 // records), the class's parent words and rest translations are as OpenRAC's port reads them
-// (port/scene/moby_pose.cpp), and as chistianh's Ear & Tail Physics reads them.
+// (port/scene/moby_pose.cpp).
 #ifndef G1_UYA_MOVEMENT_SKELETON_H
 #define G1_UYA_MOVEMENT_SKELETON_H
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <string>
 #include <utility>
 #include <vector>
 
 #include "openrac/mod.hpp"
+#include "rac1/data/memory.h"
 #include "rac1/throw_pose.h"
 
 namespace omni_controls::rac1::skeleton {
@@ -28,33 +29,8 @@ using throw_pose::Vec3;
 
 // ---- The game ----
 
-constexpr gaddr kHeroPal = 0x0013F450u;
-constexpr gaddr kHeroNtsc = 0x0013F350u;
-
-constexpr std::uint32_t kHeroMoby = 0x2080;
-constexpr std::uint32_t kHeroState = 0x2084;
-constexpr std::uint32_t kHeroControlMode = 0x208C;
-constexpr std::uint32_t kHeroVehicleMode = 0x20A4;  // u8: 0 on foot
-
-constexpr std::uint32_t kMobyFrame = 0x50;    // u8: key A's index in the sequence
-constexpr std::uint32_t kMobyNext = 0x51;     // u8: key B's
-constexpr std::uint32_t kMobySeq = 0x52;      // u8
-constexpr std::uint32_t kMobyPrevSeq = 0x53;  // u8: the sequence unless a blend is pending
-constexpr std::uint32_t kMobyBlend = 0x54;    // f32: how far from key A to key B
-constexpr std::uint32_t kMobyClass = 0x24;
-constexpr std::uint32_t kMobyKeyA = 0x68;
-constexpr std::uint32_t kMobyKeyB = 0x6C;
-
-constexpr std::uint32_t kClassJoints = 0x08;  // u8
-constexpr std::uint32_t kClassCommon = 0x18;  // the rest translations and parent words, 0x10 a joint
-constexpr std::uint32_t kClassSeqs = 0x48;    // the sequences, a pointer each
-
-constexpr std::uint32_t kSeqFrameCount = 0x10;  // u8
-constexpr std::uint32_t kSeqRate = 0x18;        // f32: replaces every key's rate when not 0
-constexpr std::uint32_t kSeqFrames = 0x1C;      // the keys, a pointer each
-
-// The skeleton joints used to find the upper body and the legs: an ear and an ankle (Ear & Tail
-// Physics: ears 41-46, ankles 94 and 100).
+// The skeleton joints used to find the upper body and the legs: an ear and an ankle
+// (ears 41-46, ankles 94 and 100).
 constexpr int kEarJoint = 41;
 constexpr int kAnkleJoint = 94;
 constexpr int kMaxJoints = 128;
@@ -70,11 +46,6 @@ inline openrac::Mod*& mod() {
 
 inline void set_mod(openrac::Mod& m) {
     mod() = &m;
-}
-
-// The hero's address on this disc, 0 for another disc.
-inline gaddr hero_address(const std::string& version) {
-    return version == "pal" ? kHeroPal : version == "ntsc" ? kHeroNtsc : 0;
 }
 
 // ---- Game memory ----
@@ -140,8 +111,8 @@ inline Vec3 rest_trans(gaddr common, int j) {
 // Each joint's parent in class `cls` (-1 for the root; parents come before children), or nothing
 // when the class has too few joints for the ear and the ankle, or its table can't be read.
 inline std::vector<int> parents(gaddr cls) {
-    const int joints = rd<std::uint8_t>(cls + kClassJoints);
-    const gaddr common = rd<std::uint32_t>(cls + kClassCommon);
+    const int joints = rd<std::uint8_t>(cls + OMNI_CLASS_JOINTS);
+    const gaddr common = rd<std::uint32_t>(cls + OMNI_CLASS_COMMON);
     if (joints <= kAnkleJoint || joints > kMaxJoints || !ok(common, 0x10u * joints)) {
         return {};
     }
@@ -174,9 +145,85 @@ inline openrac_joint_offset offset(int j, const Quat& own_q, const Quat& want_q,
     return o;
 }
 
+// ---- What OpenRAC draws ----
+
+struct JointPose {
+    Quat turn;
+    Vec3 position;
+};
+
+// OpenRAC applies its own pose layers and joint modifiers before hero_set_joints. Measure the
+// correction from the resulting pose on the joints a pose replaces (`mask`), from his own pose
+// (`own` turns, keys `own_a` and `own_b` and their `blend`).
+inline std::vector<JointPose> rendered_joints(gaddr moby, gaddr common, const std::vector<Quat>& own,
+                                              gaddr own_a, gaddr own_b, float blend, const std::vector<bool>& mask) {
+    const int joints = static_cast<int>(own.size());
+    std::vector<JointPose> pose(own.size());
+    for (int j = 0; j < joints; ++j) {
+        if (mask[j]) {
+            const Vec3 rest = rest_trans(common, j);
+            const Vec3 a = key_trans(own_a, j, rest);
+            pose[j] = {own[j], own_b ? throw_pose::lerp(a, key_trans(own_b, j, rest), blend) : a};
+        }
+    }
+    // Moby +0x60: pose layers. Each lists the joints it blends between its own keys.
+    gaddr node = rd<gaddr>(moby + 0x60);
+    for (int count = 0; count < 6 && ok(node, 0x40); ++count, node = rd<gaddr>(node + 0x1C)) {
+        const auto size = rd<std::uint16_t>(node + 2);
+        const auto list = rd<gaddr>(node + 0x0C);
+        const float weight = rd<float>(node + 8);
+        const float time = rd<float>(node + 0x24);
+        const auto a = rd<gaddr>(node + 0x38);
+        const auto b = time > 0.0f && time <= 1.0f ? rd<gaddr>(node + 0x3C) : 0;
+        if (size > joints || !ok(list, size) || !(weight > 0.0f) || !key_ok(a, joints)
+            || (time > 0.0f && time <= 1.0f && !key_ok(b, joints))) {
+            continue;
+        }
+        for (unsigned i = 0; i < size; ++i) {
+            const int j = rd<std::uint8_t>(list + i);
+            if (j >= joints || !mask[j]) {
+                continue;
+            }
+            const Vec3 rest = rest_trans(common, j);
+            const Quat qa = key_quat(a, j);
+            const Vec3 ta = key_trans(a, j, rest);
+            const Quat q = b ? throw_pose::nlerp(qa, key_quat(b, j), time) : qa;
+            const Vec3 t = b ? throw_pose::lerp(ta, key_trans(b, j, rest), time) : ta;
+            pose[j].turn = throw_pose::nlerp(pose[j].turn, q, weight);
+            pose[j].position = throw_pose::lerp(pose[j].position, t, weight);
+        }
+    }
+    // Moby +0x64: procedural joint modifiers. Mode 0 adds a turn and translation.
+    node = rd<gaddr>(moby + 0x64);
+    for (int count = 0; count < 32 && ok(node, 0x40); ++count, node = rd<gaddr>(node + 8)) {
+        const auto record = rd<gaddr>(node + 4);
+        if (record < kScratchpad || (record - kScratchpad) % 0x40 != 0) {
+            continue;
+        }
+        const auto j = (record - kScratchpad) / 0x40;
+        if (j >= own.size() || !mask[j]) {
+            continue;
+        }
+        const Quat q{rd<float>(node + 0x10), rd<float>(node + 0x14), rd<float>(node + 0x18), rd<float>(node + 0x1C)};
+        const Vec3 t{rd<float>(node + 0x30), rd<float>(node + 0x34), rd<float>(node + 0x38)};
+        auto& p = pose[j];
+        if (rd<std::uint8_t>(node + 3) == 0) {
+            p.turn = throw_pose::mul(p.turn, throw_pose::nlerp(Quat{}, q, 1.0f));
+            p.position = Vec3{p.position.x + t.x, p.position.y + t.y, p.position.z + t.z};
+        } else {
+            const float weight = rd<float>(node + 0x0C);
+            p.turn = throw_pose::nlerp(p.turn, q, weight);
+            p.position = throw_pose::lerp(p.position, t, weight);
+        }
+    }
+    return pose;
+}
+
 // ---- The mod's one list of joint turns ----
 
-enum Part { kThrow = 0, kParts = 1 };
+// Each part keeps its own list; a later part's entry for a joint replaces an earlier part's (the
+// demo idle's whole-body pose over a face layer).
+enum Part { kThrow = 0, kDemoIdle = 1, kParts = 2 };
 
 inline std::vector<openrac_joint_offset>& part_list(Part p) {
     static std::vector<openrac_joint_offset> lists[kParts];
@@ -198,7 +245,16 @@ inline bool put(Part p, std::vector<openrac_joint_offset> joints) {
     std::vector<openrac_joint_offset> all;
     for (int i = 0; i < kParts; ++i) {
         const auto& l = part_list(static_cast<Part>(i));
-        all.insert(all.end(), l.begin(), l.end());
+        for (const openrac_joint_offset& o : l) {
+            // A later part's entry for the same joint replaces the earlier one.
+            auto same = std::find_if(all.begin(), all.end(),
+                                     [&](const openrac_joint_offset& a) { return a.joint == o.joint; });
+            if (same != all.end()) {
+                *same = o;
+            } else {
+                all.push_back(o);
+            }
+        }
     }
     if (all.size() > OPENRAC_JOINT_OFFSETS_MAX) {
         all.resize(OPENRAC_JOINT_OFFSETS_MAX);

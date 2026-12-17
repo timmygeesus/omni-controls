@@ -1,24 +1,51 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Omni Controls: on-screen debug views (Debug section of the settings), drawn over the game.
-//   Aim laser:  while L2 strafes, a thin line from where the shot leaves to where it is aimed, with a
+//   Aim laser:  in the strafe mode, a thin line from where the shot leaves to where it is aimed, with a
 //               ball at each end: red for guns, yellow for the wrench in hand, a green ball otherwise.
 //   Info panel: a small box with Ratchet's state, speed, stick and what the mod just did.
-//   Ghost wrench: a bright marker on the thrown wrench and a trail of its flight (wrench_ghost.h).
+//   Shapes:     wire spheres and lines in the level, set once a level tick (set_spheres, set_lines):
+//               the Hit spheres view (Suck Cannon shots, enemies' bounding spheres) and the Suck
+//               Cannon pull cone (suck_cone.h).
 #ifndef OMNI_RAC1_DEBUG_VIEW_H
 #define OMNI_RAC1_DEBUG_VIEW_H
 
+#include <cstdint>
 #include <string>
 
 #include "openrac/mod.hpp"
 
 namespace omni_controls::rac1::debug_view {
 
-// Takes the overlay if either view is on. Returns false if this OpenRAC can't draw overlays.
-bool load(openrac::Mod& mod, bool aim_laser, bool info_panel, bool wrench_ghost);
+//   Browser labels: one line each for the demo browser (demo_idle.cpp) and the crosshair browser
+//               (crosshair.cpp), naming what they show.
+// Takes the overlay if any view is on. Returns false if this OpenRAC can't draw overlays.
+bool load(openrac::Mod& mod, bool aim_laser, bool info_panel, bool labels, bool shapes);
+
+// The hit spheres to draw (Hit spheres view), set once a level tick; the last set stays until the next.
+struct Sphere {
+    float centre[3];
+    float radius;
+    std::uint32_t rgba;
+};
+constexpr int kSphereMax = 128;
+void set_spheres(const Sphere* spheres, int count);
+
+// The lines to draw (dotted), set once a level tick; the last set stays until the next.
+struct Line {
+    float from[3];
+    float to[3];
+    std::uint32_t rgba;
+};
+constexpr int kLineMax = 256;
+void set_lines(const Line* lines, int count);
 
 // The info panel's text for this tick (one line per '\n'); game.cpp sets it each hero tick.
 void set_panel(const std::string& text);
+
+// A browser's line (empty: none), drawn under the info panel in this order.
+enum Label { kDemoLabel, kCrosshairLabel, kLabelCount };
+void set_label(Label which, const std::string& text);
 
 }  // namespace omni_controls::rac1::debug_view
 
