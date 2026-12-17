@@ -121,8 +121,8 @@ int main(void) {
                    (double)omni_flip_drift_start(t), (double)omni_hip_twist(rf(-3.2f, 3.2f), face));
             omni_pad_copies p = {next_u() & 0xFFFFu, next_u() & 0xFFFFu, next_u() & 0xFFFFu,
                              next_u() & 0xFFFFu, next_u() & 0xFFFFu, next_u() & 0xFFFFu};
-            const omni_pad_copies q = omni_remap_r2(p, next_u() & 0xFFFFu, next_u() & 0xFFFFu, ri(0, 1));
-            printf("fire %d %x %x %x %x %x %x %x\n", i, omni_r2_as_circle(next_u() & 0xFFFFu), q.held,
+            const omni_pad_copies q = omni_remap_button(p, next_u() & 0xFFFFu, next_u() & 0xFFFFu, ri(0, 1), 0x2u, 0x20u);
+            printf("fire %d %x %x %x %x %x %x %x\n", i, omni_button_as(next_u() & 0xFFFFu, 0x2u, 0x20u), q.held,
                    q.pressed, q.released, q.raw_held, q.raw_pressed, q.raw_released);
             omni_anim_place a = {rf(0.0f, 1.0f), ri(0, 12), ri(0, 12)};
             const float rates[12] = {0.1f, 0.2f, 0.3f, 0.25f, 0.5f, 0.15f, 0.4f, 0.35f, 0.2f, 0.3f, 0.1f, 0.6f};
