@@ -29,13 +29,37 @@ endif()
 find_package(OpenRACMod 1.0 REQUIRED)
 include(CTest)
 
+# Release build (-DOMNI_RELEASE=ON, in its own build folder): players see only the Vanilla Plus and
+# Modern sections; every other setting is fixed in the code (tools/make_release.py writes the
+# manifest and release_fixed.h). Off: the dev build, every setting shown.
+option(OMNI_RELEASE "Release build: only the Vanilla Plus and Modern settings shown" OFF)
+set(omni_manifest openrac-mod.json)
+if(OMNI_RELEASE)
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  set(omni_release_dir "${CMAKE_BINARY_DIR}/release")
+  execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/make_release.py"
+                          "${CMAKE_CURRENT_SOURCE_DIR}/openrac-mod.json" "${omni_release_dir}"
+                  RESULT_VARIABLE omni_release_result)
+  if(NOT omni_release_result EQUAL 0)
+    message(FATAL_ERROR "tools/make_release.py failed")
+  endif()
+  # Made again whenever the dev manifest or the script changes.
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+               "${CMAKE_CURRENT_SOURCE_DIR}/openrac-mod.json" "${CMAKE_CURRENT_SOURCE_DIR}/tools/make_release.py")
+  set(omni_manifest "${omni_release_dir}/openrac-mod.json")
+endif()
+
 # The mod: its sources and the manifest packaged beside it.
-openrac_add_mod(uya_movement MANIFEST openrac-mod.json
+openrac_add_mod(uya_movement MANIFEST ${omni_manifest}
                 SOURCES src/mod.cpp src/rac1/game.cpp src/rac1/extras.cpp
-                        src/rac1/throw_swing.cpp src/rac1/lock_cam.cpp src/rac1/debug_view.cpp
-                        src/rac1/wrench_ghost.cpp)
+                        src/rac1/throw_swing.cpp src/rac1/lock_cam.cpp src/rac1/crosshair.cpp src/rac1/quick_select.cpp
+                        src/rac1/debug_view.cpp src/rac1/demo_idle.cpp src/rac1/suck_cannon.cpp src/rac1/projectile.cpp src/rac1/lob.cpp src/rac1/bomb_glove.cpp src/rac1/gloves.cpp src/rac1/suck_cone.cpp src/rac1/tags.cpp src/rac1/game_access.cpp src/rac1/r2_shoot.cpp src/rac1/fix_hyperstrike_turn.cpp src/rac1/fix_glove_throw_sound.cpp src/rac1/fix_glove_empty_sound.cpp src/rac1/gold_switch.cpp src/rac1/swingshot.cpp)
 # Includes are relative to src/.
 target_include_directories(uya_movement PRIVATE src)
+if(OMNI_RELEASE)
+  target_compile_definitions(uya_movement PRIVATE OMNI_RELEASE=1)
+  target_include_directories(uya_movement PRIVATE "${omni_release_dir}")
+endif()
 # Warnings on; no fused multiply-add, so float results match the game's own maths.
 if(MSVC)
   target_compile_options(uya_movement PRIVATE /W4 /fp:precise)
