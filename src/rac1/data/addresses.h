@@ -9,6 +9,7 @@
 #define OMNI_ADDRESSES_H
 
 #include <stdint.h>
+#include <string.h>
 
 typedef struct omni_disc {
     const char* version;      /* matches openrac_api.version */
@@ -48,6 +49,12 @@ typedef struct omni_disc {
     const char* play_sound;      /* Moby_PlaySound(int sound, int flags, u32 moby) */
     const char* moby_point;      /* moby_point_position(u32 moby, int point, vec4* out): a model's point */
     uint32_t item_available;     /* one byte per item, not 0 once unlocked (2 the Heli-Pack) */
+    uint32_t active_mobies;      /* the level's live mobys, a pointer each, 0 at the end */
+    uint32_t weapon_ammo;        /* s32 per item: its ammo */
+    uint32_t weapon_gold;        /* one byte per item, not 0 for its gold version; 0: not known */
+    uint32_t sound_slots;        /* the playing sounds (OMNI_SOUND_SLOT_*); 0: not known */
+    uint32_t moby_updates;       /* level data: the first moby of the update list (rebuilt each frame); 0: not known */
+    uint32_t cuboids;            /* level data: the level's boxes (0x80 each; place +0x30, rows +0x40); 0: not known */
 } omni_disc;
 
 /* In the struct's order (C++17 has no named initializers). */
@@ -80,7 +87,13 @@ static const omni_disc k_omni_discs[] = {
         "func_0022ED80", /* play_sound */
         "func_L00_00250800", /* moby_point */
         0x0013D5C8u, /* item_available */
-    },
+        0x001ABD80u, /* active_mobies */
+        0x0013D530u, /* weapon_ammo */
+        0x0013E620u, /* weapon_gold (the Blaster's shot reads +15, L00 0x2CC4E4) */
+        0x0013E650u, /* sound_slots (the sound start L00 0x28EEC0, its slot search 0x28EC48) */
+        0x001600A4u, /* moby_updates (built by L00 0x2657B8, walked by the weapons' target searches) */
+        0x001601ACu, /* cuboids (read by the box test L00 0x2609D8) */
+        },
     {
         "ntsc", /* version */
         0x0013F350u, /* hero */
@@ -109,7 +122,23 @@ static const omni_disc k_omni_discs[] = {
         "FUN_0022da68", /* play_sound */
         "FUN_L00_0024f7c8", /* moby_point */
         0x0013D4C0u, /* item_available (rac1-decomp: US boot 0x0013D4C0) */
-    },
+        0x001ABA00u, /* active_mobies */
+        0x0013D428u, /* weapon_ammo */
+        0u,          /* weapon_gold: not found on this disc yet */
+        0u,          /* sound_slots: not found on this disc yet */
+        0u,          /* moby_updates: not found on this disc yet */
+        0u,          /* cuboids: not found on this disc yet */
+        },
 };
+
+/* The disc `version` names, or 0 if the mod doesn't know it (addresses are never guessed). */
+static inline const omni_disc* omni_find_disc(const char* version) {
+    for (unsigned i = 0; i < sizeof k_omni_discs / sizeof k_omni_discs[0]; ++i) {
+        if (strcmp(k_omni_discs[i].version, version) == 0) {
+            return &k_omni_discs[i];
+        }
+    }
+    return 0;
+}
 
 #endif /* OMNI_ADDRESSES_H */

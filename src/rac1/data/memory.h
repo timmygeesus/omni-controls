@@ -11,6 +11,7 @@
 enum {
     /* Where he is and how he moves. */
     OMNI_HERO_POS = 0x80,
+    OMNI_HERO_POS_Z = 0x88,
     OMNI_HERO_FACING = 0x98,
     OMNI_HERO_VELOCITY = 0xE0,
     OMNI_HERO_DISPLACEMENT = 0x100,
@@ -24,11 +25,18 @@ enum {
     OMNI_HERO_YAW_ERROR = 0x188,      /* move yaw minus facing */
     OMNI_HERO_TARGET_SPEED = 0x190,
     OMNI_HERO_GROUND_SPEED = 0x194,
+    OMNI_HERO_PLATFORM = 0x2FC,       /* the moby he stands on, 0 none (the Bomb Glove's throw adds his displacement on one, 0x2AE2F0) */
+    OMNI_HERO_GLOVE_TARGET = 0xA50,   /* the enemy the Bomb Glove's unaimed throw picked, 0 none (L00 0x2C4218) */
+    OMNI_HERO_BASIS = 0x640,          /* his axes: three rows of four floats, which guns fire along */
+    OMNI_HERO_FORWARD = 0x670,        /* f32 x3: his forward, (1,0,0) through the rows, worked out with
+                                         them (L00 0x20F078); the Pyrocitor's flame points along it */
     OMNI_HERO_PUSH = 0x930,
     OMNI_HERO_TURNAROUND = 0x3BE,
 
     /* State. */
     OMNI_HERO_STATE_TIMER = 0x198,
+    OMNI_HERO_CARRIED = 0x2050,       /* u32 x 10: the enemies in the Suck Cannon (5 slots, 10 gold) */
+    OMNI_HERO_CARRIED_COUNT = 0x2078, /* s32: how many enemies the Suck Cannon holds */
     OMNI_HERO_MOBY = 0x2080,
     OMNI_HERO_STATE = 0x2084,
     OMNI_HERO_STEP = 0x2088,
@@ -41,22 +49,30 @@ enum {
     OMNI_HERO_GROUND_NORMAL = 0x270,
     OMNI_HERO_LAST_GROUND_Z = 0x2B8,
     OMNI_HERO_GROUND_DISTANCE = 0x2DC,
+    OMNI_HERO_GROUND_PITCH = 0x2E4,   /* f32: the slope under him */
     OMNI_HERO_UNK308 = 0x308,         /* magnetic ground (Magneboots) */
     OMNI_HERO_ON_ICE = 0x12E2,
     OMNI_HERO_ON_SLIP = 0x12EA,
 
     /* Jumps. */
+    OMNI_HERO_LONG_JUMP_LOCKOUT = 0x1B8,
     OMNI_HERO_AIR_FRAMES = 0x30E,
+    OMNI_HERO_TAKEOFF_Z = 0x408,      /* takeoff_pos.z */
     OMNI_HERO_RAIL_LAND = 0x418,
     OMNI_HERO_PAST_APEX = 0x41E,
     OMNI_HERO_TAKEOFF_FRAME = 0x420,
     OMNI_HERO_AIR_STICK_SPEED = 0x424,
+    OMNI_HERO_JUMP_HEIGHT = 0x430,    /* the height now */
     OMNI_HERO_APEX_FRAME = 0x440,
     OMNI_HERO_TARGET_FRAME = 0x444,
     OMNI_HERO_FRAMES_TO_LAND = 0x44C,
     OMNI_HERO_UNK450 = 0x450,
     OMNI_HERO_AIR_TARGET_SPEED = 0x454,
     OMNI_HERO_DRIFT_SPEED = 0x458,
+    OMNI_HERO_JUMP_HEIGHT_START = 0x488,
+    OMNI_HERO_JUMP_HEIGHT_HELD = 0x48C,
+    OMNI_HERO_JUMP_RAMP = 0x498,      /* s16 */
+    OMNI_HERO_CAN_DOUBLE_JUMP = 0x4AF, /* u8 */
 
     /* Attacks and lock-on. */
     OMNI_HERO_MELEE_TARGET = 0xA54,
@@ -71,17 +87,43 @@ enum {
     OMNI_HERO_ANIM_CHANGING = 0xA9C,
     OMNI_HERO_ANIM_BLEND_CURVE = 0xAA0,
     OMNI_HERO_ANIM_FRAME = 0xAA8,
+    /* i16: the Bomb Glove may throw in the air (control mode 4) while it is set (L00 0x228FF4, its only reader);
+     * entering a jump state clears it (0x224E68), some of them set it (0x225514, 0x225AB4); 0 in the double jump */
+    OMNI_HERO_AIR_THROW_OK = 0x4AC,
+    OMNI_HERO_ANIM_STEP = 0xAAC,      /* how far the frame moved this tick */
     OMNI_HERO_ANIM_LOOP_FRAME = 0xAB0,
+    OMNI_HERO_ANIM_QUEUED_FRAME = 0xAB4,
     OMNI_HERO_ANIM_QUEUED = 0xAB8,
 
     /* The item in his hand. */
     OMNI_HERO_ITEM_MOBY = 0x1090,
+    OMNI_HERO_ITEM_MASK = 0x10A0,     /* its button (Square for the wrench) */
+    OMNI_HERO_ITEM_OUT_TICKS = 0x10B0, /* ticks since it came out (the gloves' fire case, L00 0x229048) */
+    /* A playing sound's slot (disc sound_slots; L00 0x28EC48 searches them, 0x28EB98 asks one if still playing) */
+    OMNI_SOUND_SLOT_SIZE = 0x70,
+    OMNI_SOUND_SLOT_MOST = 30,         /* the most the search looks at (26 or 30) */
+    OMNI_SOUND_SLOT_STATE = 0x74,      /* u8: 1 or 2 = playing */
+    OMNI_SOUND_SLOT_SOUND = 0x7E,      /* s16: the moby's sound index */
+    OMNI_SOUND_SLOT_MOBY = 0x88,       /* the moby that plays it */
     OMNI_HERO_ITEM_THROWN = 0x10AA,
     OMNI_HERO_ITEM_STATE = 0x10B4,
     OMNI_HERO_ITEM_ID = 0x10B8,
+    OMNI_HERO_ITEM_ASKED = 0x20B8,    /* the item he is changing to; 0 once taken up */
+    OMNI_HERO_ITEM_SELECTED = 0x20D4, /* the item he has, or will have, in hand */
     OMNI_HERO_ITEM_ANIM = 0x20A8,     /* the item's animation runs (firing) */
+    OMNI_HERO_ITEM_ANIM_TICKS = 0x1BC, /* ticks it has run (0 when not; L00 0x221EB0) */
     OMNI_HERO_ITEM_FLAG = 0x20AA,     /* an item holds his turn */
     OMNI_HERO_FIRE_CAM = 0x20AA,      /* the same byte: firing holds the camera too */
+    OMNI_HERO_UNK20A5 = 0x20A5,       /* with ITEM_FLAG: whether the look state sets his idle animation */
+    OMNI_HERO_ITEM_USE_LOCKED = 0x20AC,
+    OMNI_HERO_ITEM_PITCH = 0x684,     /* f32: the pitch his items aim at (the Suck Cannon's pull, L00 0x2DB7E8) */
+    OMNI_HERO_ITEM_YAW = 0x688,       /* f32: ...and the yaw */
+    OMNI_HERO_ITEM_PITCH_FROM_GUN = 0x22C8, /* s16: 1: the gun moby's own pitch (OMNI_MOBY_PITCH) is used instead */
+
+    /* The pack on his back. */
+    OMNI_HERO_PACK_STATE = 0x11A4,
+    OMNI_HERO_PACK_ID = 0x11A8,
+    OMNI_HERO_PACK_DISABLED = 0x22D8,
 
     /* The stick as he reads it. */
     OMNI_HERO_STICK_X = 0x1D20,
@@ -106,6 +148,8 @@ enum {
     OMNI_PAD_RAW_PRESSED = 0x1B4,
     OMNI_PAD_RAW_RELEASED = 0x1B8,
     OMNI_PAD_PREV_RAW_HELD = 0x1BC,
+    OMNI_PAD_HELD_UNMASKED = 0x1C0,
+    OMNI_PAD_MODE = 0x1CC,           /* 2 while the quick select masks gameplay input */
     OMNI_PAD_LATCHED = 0x348,
 };
 
@@ -115,6 +159,7 @@ enum {
     OMNI_PAD_R2 = 0x0002,
     OMNI_PAD_L1 = 0x0004,
     OMNI_PAD_R1 = 0x0008,
+    OMNI_PAD_TRIANGLE = 0x0010,
     OMNI_PAD_CIRCLE = 0x0020,
     OMNI_PAD_CROSS = 0x0040,
     OMNI_PAD_SQUARE = 0x0080,
@@ -122,7 +167,38 @@ enum {
     OMNI_PAD_FLICK = 0x10000,
 };
 
+/* The game's own controls: which button does what for the hero. The mod steers these (shows or hides
+ * them to the game), so it names them by what they do. The mod's own actions and their buttons are
+ * elsewhere (rac1/bindings.h). Pressure: the pad's analog slot for a button (+0x100 + 4 x slot) is
+ * omni_pad_pressure_slot (move/pad.h). */
+enum {
+    G1_BUTTON_JUMP = OMNI_PAD_CROSS,
+    G1_BUTTON_WRENCH = OMNI_PAD_SQUARE,       /* swing, slam, crouch throw */
+    G1_BUTTON_FIRE = OMNI_PAD_CIRCLE,         /* the item in hand */
+    G1_BUTTON_QUICK_SELECT = OMNI_PAD_TRIANGLE,
+    G1_BUTTON_CROUCH = OMNI_PAD_R1,           /* the one the mod presses for him (the flip's crouch high jump) */
+    G1_BUTTONS_CROUCH = OMNI_PAD_R1 | OMNI_PAD_R2,  /* the game crouches on either */
+    G1_BUTTONS_LOOK = OMNI_PAD_L1 | OMNI_PAD_L2,    /* first-person look while held */
+};
+
 /* ======== Mobys, their classes and animation sequences ======== */
+/* A moby's bounding sphere (OMNI_MOBY_BSPHERE) is kept 1024 times larger than the world (owner's log,
+ * 1.2.167: place (284.81, 350.32, 26.02), sphere (291641.78, 358724.66, 27528.33, r 1358.52)). */
+#define OMNI_MOBY_BSPHERE_SCALE 1024.0f
+enum {
+    OMNI_MOBY_BSPHERE = 0x00,         /* f32 x4: its bounding sphere, centre and radius, in 1024ths of a unit (OMNI_MOBY_BSPHERE_SCALE)
+                                         (the first test of coll_sphere_mobys, L00 0x1F2D68) */
+    OMNI_MOBY_POS = 0x10,
+    OMNI_MOBY_ANGLES = 0x40,          /* f32 x3: its turn's angles (x, y = pitch, z) */
+    OMNI_MOBY_PITCH = 0x44,           /* f32: its turn's pitch (the turn's angles start at +0x40) */
+    OMNI_MOBY_ROWS = 0xC0,            /* f32 3 rows of 4: its turn as rows (forward, side, up), as drawn (the flight's tumble writes them) */
+    OMNI_MOBY_STATE = 0x20,           /* u8; 0xFD and 0xFE: deleted */
+    OMNI_MOBY_FLAGS = 0x34,           /* u16; the bits are in weapons.h (G1_MOBY_FLAG_*) */
+    OMNI_MOBY_DATA = 0x78,            /* its own variables */
+    OMNI_MOBY_OCLASS = 0xA6,          /* s16: what kind of object it is */
+    OMNI_MOBY_UPDATE_NEXT = 0x28,     /* the next moby in the level's update list (0x1600A4 on L00) */
+    OMNI_MOBY_SCALE = 0x2C,           /* f32: its size; its class's full size is OMNI_CLASS_SCALE */
+};
 enum {
     OMNI_MOBY_CLASS = 0x24,
     OMNI_MOBY_FRAME = 0x50,
@@ -132,12 +208,49 @@ enum {
     OMNI_MOBY_ANIM_TIME = 0x54,
     OMNI_MOBY_FRAME_DATA = 0x68,
     OMNI_MOBY_NEXT_DATA = 0x6C,
+    /* MobyStartSequence (L00 0x2588B8) and the advance (0x2514B8), read 1.2.288: the pose is a blend from
+     * (sequence +0x52, key +0x50, data +0x68) to (sequence +0x53, key +0x51, data +0x6C) by +0x54, which
+     * moves on by +0x5C a tick; a new sequence goes into +0x53, and +0x52 is 0xFF while blending from a
+     * snapshot of the old pose (one of 16 slots; +0x50 is then the slot). At the blend's end +0x52 = +0x53.
+     * So OMNI_MOBY_SEQ is the sequence blended from, OMNI_MOBY_PREV_SEQ the newest one. */
+    OMNI_MOBY_ANIM_RATE = 0x5C,       /* f32: +0x54's step a tick (1 / blend ticks while blending) */
+    OMNI_MOBY_SEQ_CUES = 0x7E,        /* u8: the sequence blended from's OMNI_SEQ_TRIGGER_COUNT (0 for a snapshot) */
+    OMNI_CLASS_JOINTS = 0x08,         /* u8 */
+    OMNI_CLASS_SCALE = 0x24,          /* f32: its mobys' full size */
+    OMNI_CLASS_COMMON = 0x18,         /* rest translations and parent words, 0x10 a joint */
+    OMNI_CLASS_KIND = 0x46,           /* s16: its category (G1_CLASS_KIND_* in weapons.h) */
     OMNI_CLASS_SEQS = 0x48,
     OMNI_SEQ_FRAME_COUNT = 0x10,
     OMNI_SEQ_TRIGGER_COUNT = 0x12,
+    OMNI_SEQ_RATE = 0x18,             /* f32: replaces every key's rate when not 0 */
     OMNI_SEQ_FRAMES = 0x1C,
     OMNI_SEQ_WALK = 3,                /* Ratchet's walk and run sequences */
     OMNI_SEQ_RUN = 4,
+    OMNI_SEQ_STANDING_GLOVE_THROW = 0x2C,
+};
+
+/* A sucked-up enemy's flight record (CarriedMobyUpdate L00 0x2DDEA0; the shared launch 0x2DD0E0).
+ * Each enemy class keeps it in its own place (its class's getter, L00 0x2DCD40): the mod finds it
+ * when the Suck Cannon fires (suck_cannon.cpp). The modes are G1_FLIGHT_* in weapons.h. */
+enum {
+    OMNI_FLIGHT_VELOCITY = 0x10,      /* three floats, units a tick */
+    OMNI_FLIGHT_MODE = 0x68,          /* s16 */
+    OMNI_FLIGHT_SLOT = 0x6A,          /* s16: its slot in hero OMNI_HERO_CARRIED while pulled or held (L00 0x2DB5A8); -1 none: the game drops it from the slots */
+    OMNI_FLIGHT_TARGET = 0x74,        /* u32: the moby it homes on, 0 none */
+    OMNI_FLIGHT_RADIUS = 0x80,        /* f32: its sphere for hits */
+    OMNI_TARGET_AIM_HEIGHT = 0x10,    /* in a moby's target record (first word of its variables, moby flag 0x20): f32, where weapons aim on it, over its place */
+    OMNI_FLIGHT_LIFE = 0x94,          /* s32: ticks left (300, x5/6 on PAL) */
+};
+
+/* A Bomb Glove bomb's variables (moby +0x78; HeroBombUpdate L00 0x2AEDD0; weapons.h G1_BOMB_*). */
+enum {
+    OMNI_BOMB_VELOCITY = 0x00,        /* three floats, units a tick: added to its place each tick (0x2AF2B8) */
+    OMNI_BOMB_MARKER = 0x10,          /* f32 x3: where the game's landing marker is (its prediction 0x2AE6B0; drawn at 0x2ADE90) */
+    OMNI_BOMB_MARKER_NORMAL = 0x20,   /* f32 x3: the ground's normal under the marker (its tilt, 0x2ADF14) */
+    OMNI_BOMB_LEAD_TARGET = 0x60,     /* u32: the moby its predicted path meets; the throw leads it (0x2AE328) */
+    OMNI_BOMB_LEAD_TICKS = 0x64,      /* s32: ticks the path has met it; 0 = no lead */
+    OMNI_BOMB_LANDED = 0x68,          /* s16: 0 in the air before it first touches the ground, then counts up */
+    OMNI_GLOVE_BOMB = 0x50,           /* in the Bomb Glove's variables: the bomb it holds (Moby192Update 0x2C3AD8) */
 };
 
 /* ======== The follow camera and the body's pose springs ======== */
@@ -146,6 +259,10 @@ enum {
     OMNI_CAMERA_TURN_FLAGS = 0x1B8,   /* in the variables: 1 stops the stick turning, 2 pitching */
     OMNI_CAMERA_ORBIT = 0x130,
     OMNI_CAMERA_KIND = 0x86,
+    /* In gCameraLvl (addresses.h game_camera): its pitch and yaw (camera_yaw is this yaw). */
+    OMNI_GAME_CAMERA_EYE = 0x140,   /* f32 x3: the game camera's place (gCameraLvl) */
+    OMNI_GAME_CAMERA_PITCH = 0x154,
+    OMNI_GAME_CAMERA_YAW = 0x158,
 
     OMNI_POSE_RECORD = 0xB0,          /* each pose record's size */
     OMNI_POSE_TARGET_YAW = 0x68,
