@@ -141,10 +141,19 @@ static const combo combos[] = {
     {"combo_button_without_l2_throw", "quick_throw=0,r1_button=combo,trace=0"},
     {"debug_views", "aim_laser=1,info_panel=1,trace=0"},
     {"ghost_wrench", "wrench_ghost=1,trace=1,trace_frames=0"},
+    {"r1_sprint_uya_run", "r1_sprint=1,r1_sprint_speed=25,r1_sprint_arm_swing=100,r1_sprint_chest_twist=100,r1_sprint_skate_left_arm=0,r1_sprint_skate_right_arm=0,r1_ready_stance=1,trace=1,trace_frames=1"},
+    {"r1_sprint_game_run", "uya_movement=0,uya_strafe=0,uya_lock_strafe=0,r1_button=pack_jump,r1_sprint=1,r1_sprint_speed=100,r1_sprint_arm_swing=100,r1_sprint_chest_twist=100,r1_sprint_skate_left_arm=0,r1_sprint_skate_right_arm=0,trace=1,trace_frames=1"},
+    {"r1_everyday_face", "everyday_face=40,r1_ready_stance=1,r1_crouch_face=20,trace=1"},
+    {"r1_crouch_arms", "r1_ready_stance=1,r1_crouch_left_arm=100,r1_crouch_right_arm=0,r1_crouch_body=0,r1_crouch_face=0,r1_crouch_legs=0,trace=1"},
+    /* (r1_glide_arms, removed with the glide pose in 1.2.7) */
+    {"r1_ears", "r1_ready_stance=1,r1_crouch_ears=100,trace=1"},
+    {"r1_sprint_moves", "r1_sprint=1,r1_sprint_speed=10,r1_sprint_arm_swing=150,r1_sprint_chest_twist=120,trace=1"},
+    {"r1_sprint_skate", "r1_sprint=1,r1_sprint_speed=10,r1_sprint_arm_swing=100,r1_sprint_chest_twist=100,r1_sprint_skate_left_arm=80,r1_sprint_skate_right_arm=40,trace=1"},
 };
 static const combo* current;
 
-/* The manifest's defaults (openrac-mod.json). */
+/* The manifest's defaults (openrac-mod.json), apart from the testing toggles r1_ready_stance and
+ * r1_sprint (off here, so the older recordings stay as they were; the last combinations turn them on). */
 static const char* const defaults =
     "uya_movement=1,keep_momentum=1,firing_fixes=1,uya_wrench=1,uya_jump_height=heli,uya_strafe=1,flips=0,"
     "uya_lock_strafe=1,lock_camera=1,uya_camera=1,target_reticles=shown,r2_shoot=1,quick_throw=1,r1_button=combo,"
@@ -868,17 +877,33 @@ static void lay_out_tick(void) {
 
 /* ======== One tick, in the game's order ======== */
 
+/* Where the raw report's button word goes. The mod reads it from bytes 0-1 (as OpenRAC hands the
+ * report over: play-tests confirm R1 + Square and L2 + Square only fire with those buttons). The
+ * older combinations put it at bytes 2-3, where the mod never sees a press; they keep that so their
+ * recordings stay as they were. Combinations whose name starts "r1_" use bytes 0-1. */
+static int buttons_at(void) {
+    return current && strncmp(current->name, "r1_", 3) == 0 ? 0 : 2;
+}
+
 static void raw_report(void) {
     uint8_t report[18];
     memset(report, 0xFF, sizeof report);
     const uint16_t pressed = (uint16_t)pick_buttons(20);
-    report[2] = (uint8_t)~(pressed & 0xFF);
-    report[3] = (uint8_t)~(pressed >> 8);
+    const int at = buttons_at();
+    if (at == 0) {
+        /* The controller's own order: the game's shoulder and face buttons (L2 0x1 ... Square 0x80)
+         * are the report's second byte (L2 bit 8 ... R1 bit 11 ... Square bit 15). */
+        report[0] = (uint8_t)~((pressed >> 8) & 0xFF);
+        report[1] = (uint8_t)~(pressed & 0xFF);
+    } else {
+        report[at] = (uint8_t)~(pressed & 0xFF);
+        report[at + 1] = (uint8_t)~(pressed >> 8);
+    }
     for (int i = 4; i < 18; ++i) {
         report[i] = (uint8_t)pick_int(0, 255);
     }
     pad_fn(pad_user, 0, report, (int)sizeof report);
-    out("pad_fn report %02x%02x", report[2], report[3]);
+    out("pad_fn report %02x%02x", report[at], report[at + 1]);
 }
 
 static void report_changes(void) {
