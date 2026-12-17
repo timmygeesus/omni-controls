@@ -44,6 +44,12 @@ static inline int omni_backpedalling(int sector, float stick) {
     return sector == OMNI_STICK_BACK && stick > G2_STRAFE_BACKPEDAL_STICK;
 }
 
+/* Strafing, the stick points into his back half: straight back or a back diagonal (pad y down,
+ * as in omni_stick_sector). R1's movement rests there; straight sideways is still the front. */
+static inline int omni_stick_behind(float y) {
+    return y > 0.0f;
+}
+
 /* Relative to his facing instead of the screen (the first game's own test, used by the flip). */
 static inline int omni_stick_vs_facing(float move_yaw, float facing) {
     const float quarter = 0.785398185f;
@@ -144,12 +150,12 @@ static inline float omni_flip_drift_start(const omni_tick* t) {
     return g2_speed(G2_FLIP_DRIFT_START, t);
 }
 
-/* ---- R2 as the fire button ---- */
+/* ---- A second fire button ("R2 shoots": the shoot action's button shown as the game's fire) ---- */
 
-/* Button bits with R2 (0x2) moved onto Circle (0x20). */
-static inline unsigned omni_r2_as_circle(unsigned buttons) {
-    const unsigned circle = (buttons & 0x2u) ? 0x20u : 0u;
-    return (buttons & ~0x2u) | circle;
+/* Button bits with `from` moved onto `to`. */
+static inline unsigned omni_button_as(unsigned buttons, unsigned from, unsigned to) {
+    const unsigned moved = (buttons & from) ? to : 0u;
+    return (buttons & ~from) | moved;
 }
 
 /* The pad's button copies, as the game keeps them each poll. */
@@ -157,22 +163,22 @@ typedef struct omni_pad_copies {
     unsigned held, pressed, released, raw_held, raw_pressed, raw_released;
 } omni_pad_copies;
 
-/* The copies with R2 turned into Circle. Circle's press and release are worked out again from last
- * poll's (already remapped) held buttons, so a held R2 presses Circle once; `lock` holds presses
+/* The copies with `from` turned into `to`. `to`'s press and release are worked out again from last
+ * poll's (already remapped) held buttons, so a held `from` presses `to` once; `lock` holds presses
  * back this poll, as the game can. */
-static inline omni_pad_copies omni_remap_r2(omni_pad_copies in, unsigned last_held, unsigned last_raw,
-                                            int lock) {
-    const unsigned r2_and_circle = 0x2u | 0x20u;
+static inline omni_pad_copies omni_remap_button(omni_pad_copies in, unsigned last_held, unsigned last_raw,
+                                                int lock, unsigned from, unsigned to) {
+    const unsigned both = from | to;
     omni_pad_copies out;
-    out.held = omni_r2_as_circle(in.held);
-    out.raw_held = omni_r2_as_circle(in.raw_held);
-    const unsigned circle_now = out.held & 0x20u;
-    const unsigned press = lock ? 0u : (~last_held & out.held & 0x20u);
-    const unsigned release = lock ? 0u : (circle_now ? 0u : last_held & 0x20u);
-    out.pressed = (in.pressed & ~r2_and_circle) | press;
-    out.released = (in.released & ~r2_and_circle) | release;
-    out.raw_pressed = (in.raw_pressed & ~r2_and_circle) | (~last_held & out.raw_held & 0x20u);
-    out.raw_released = (in.raw_released & ~r2_and_circle) | (circle_now ? 0u : last_raw & 0x20u);
+    out.held = omni_button_as(in.held, from, to);
+    out.raw_held = omni_button_as(in.raw_held, from, to);
+    const unsigned to_now = out.held & to;
+    const unsigned press = lock ? 0u : (~last_held & out.held & to);
+    const unsigned release = lock ? 0u : (to_now ? 0u : last_held & to);
+    out.pressed = (in.pressed & ~both) | press;
+    out.released = (in.released & ~both) | release;
+    out.raw_pressed = (in.raw_pressed & ~both) | (~last_held & out.raw_held & to);
+    out.raw_released = (in.raw_released & ~both) | (to_now ? 0u : last_raw & to);
     return out;
 }
 

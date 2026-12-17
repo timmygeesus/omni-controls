@@ -86,6 +86,12 @@ enum {
     OMNI_SWING_STAND,
 };
 
+/* The wrench is the item in his hand, out and ready (item id, item state, its moby made): the game
+ * only reads Square for the wrench then. Callers add their own conditions on top. */
+static inline int omni_wrench_in_hand(int item_id, int item_state, unsigned item_moby) {
+    return item_id == G1_ITEM_WRENCH && item_state == G1_ITEM_READY && item_moby != 0;
+}
+
 /* Whether a press `age` polls old falls inside a window `n` polls long. */
 static inline int omni_press_within(int age, int n) {
     return age > 0 && age <= n;
