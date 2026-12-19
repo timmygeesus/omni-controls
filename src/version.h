@@ -7,6 +7,6 @@
 #define OMNI_VERSION_H
 
 #define OMNI_CONTROLS_ID "omni-controls"
-#define OMNI_CONTROLS_VERSION "1.2.300"
+#define OMNI_CONTROLS_VERSION "1.2.500"
 
 #endif /* OMNI_VERSION_H */
