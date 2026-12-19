@@ -153,7 +153,7 @@ int main(void) {
             in.timer = ri(0, 60);
             in.square_age = ri(0, 20);
             in.cross_age = ri(0, 20);
-            in.r1_held = ri(0, 1);
+            in.crouch_held = ri(0, 1);
             in.magnet_ground = ri(0, 1);
             in.slip = ri(0, 1);
             in.wrench_out = ri(0, 1);
