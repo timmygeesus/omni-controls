@@ -125,30 +125,30 @@ typedef struct {
 
 static const combo combos[] = {
     {"vanilla", "uya_movement=0,keep_momentum=0,firing_fixes=0,uya_wrench=0,uya_jump_height=off,uya_strafe=0,flips=0,uya_lock_strafe=0,"
-                "lock_camera=0,uya_camera=0,r2_shoot=0,quick_throw=0,r1_button=crouch,trace=0"},
+                "lock_camera=0,uya_camera=0,r2_shoot=0,quick_throw=0,r1_button=crouch,trace=0" ",strafing=off,camera_mode=classic"},
     {"vanilla_plus", "uya_movement=1,keep_momentum=1,firing_fixes=1,uya_wrench=1,uya_strafe=0,flips=0,"
-                     "uya_lock_strafe=0,lock_camera=0,uya_camera=1,r2_shoot=0,quick_throw=0,r1_button=crouch,trace=0"},
+                     "uya_lock_strafe=0,lock_camera=0,uya_camera=1,r2_shoot=0,quick_throw=0,r1_button=crouch,trace=0" ",strafing=off,camera_mode=classic"},
     {"vanilla_plus_strafe", "uya_movement=1,keep_momentum=1,firing_fixes=1,uya_wrench=1,uya_strafe=1,flips=1,"
                             "uya_lock_strafe=0,lock_camera=0,uya_camera=1,r2_shoot=0,quick_throw=0,r1_button=crouch,"
-                            "trace=0"},
+                            "trace=0" ",strafing=hold,camera_mode=classic"},
     {"modern", "uya_movement=1,keep_momentum=1,firing_fixes=1,uya_wrench=1,uya_strafe=1,flips=0,uya_lock_strafe=1,"
-               "lock_camera=1,uya_camera=1,r2_shoot=1,quick_throw=1,r1_button=combo,trace=0"},
-    {"modern_flips_packjump_hidden", "uya_strafe=1,flips=1,r1_button=pack_jump,target_reticles=hidden,trace=0"},
-    {"modern_reticles_off_jumps", "target_reticles=off,uya_jump_height=always,trace=0"},
+               "lock_camera=1,uya_camera=1,r2_shoot=1,quick_throw=1,r1_button=combo,trace=0" ",strafing=hold,camera_mode=shooter_strafing"},
+    {"modern_flips_packjump_hidden", "uya_strafe=1,flips=1,r1_button=pack_jump,target_reticles=hidden,trace=0" ",strafing=hold,camera_mode=shooter_strafing"},
+    {"modern_reticles_off_jumps", "target_reticles=off,uya_jump_height=always,trace=0" ",strafing=hold,camera_mode=shooter_strafing"},
     {"strafe_only", "uya_movement=0,keep_momentum=0,firing_fixes=0,uya_wrench=0,uya_jump_height=off,uya_strafe=1,flips=1,"
-                    "uya_lock_strafe=0,lock_camera=1,uya_camera=0,r2_shoot=0,quick_throw=0,r1_button=crouch,trace=0"},
-    {"modern_trace", "trace=1,trace_frames=1"},
-    {"combo_button_without_l2_throw", "quick_throw=0,r1_button=combo,trace=0"},
-    {"debug_views", "aim_laser=1,info_panel=1,trace=0"},
-    {"ghost_wrench", "wrench_ghost=1,trace=1,trace_frames=0"},
-    {"r1_sprint_uya_run", "r1_sprint=1,r1_sprint_speed=25,r1_sprint_arm_swing=100,r1_sprint_chest_twist=100,r1_sprint_skate_left_arm=0,r1_sprint_skate_right_arm=0,r1_ready_stance=1,trace=1,trace_frames=1"},
-    {"r1_sprint_game_run", "uya_movement=0,uya_strafe=0,uya_lock_strafe=0,r1_button=pack_jump,r1_sprint=1,r1_sprint_speed=100,r1_sprint_arm_swing=100,r1_sprint_chest_twist=100,r1_sprint_skate_left_arm=0,r1_sprint_skate_right_arm=0,trace=1,trace_frames=1"},
-    {"r1_everyday_face", "everyday_face=40,r1_ready_stance=1,r1_crouch_face=20,trace=1"},
-    {"r1_crouch_arms", "r1_ready_stance=1,r1_crouch_left_arm=100,r1_crouch_right_arm=0,r1_crouch_body=0,r1_crouch_face=0,r1_crouch_legs=0,trace=1"},
+                    "uya_lock_strafe=0,lock_camera=1,uya_camera=0,r2_shoot=0,quick_throw=0,r1_button=crouch,trace=0" ",strafing=hold,camera_mode=classic"},
+    {"modern_trace", "trace=1,trace_frames=1" ",strafing=hold,camera_mode=shooter_strafing"},
+    {"combo_button_without_l2_throw", "quick_throw=0,r1_button=combo,trace=0" ",strafing=hold,camera_mode=shooter_strafing"},
+    {"debug_views", "aim_laser=1,info_panel=1,trace=0" ",strafing=hold,camera_mode=shooter_strafing"},
+    {"ghost_wrench", "wrench_ghost=1,trace=1,trace_frames=0" ",strafing=hold,camera_mode=shooter_strafing"},
+    {"r1_sprint_uya_run", "r1_sprint=1,r1_sprint_speed=25,r1_sprint_arm_swing=100,r1_sprint_chest_twist=100,r1_sprint_skate_left_arm=0,r1_sprint_skate_right_arm=0,r1_ready_stance=1,trace=1,trace_frames=1" ",strafing=hold,camera_mode=shooter_strafing"},
+    {"r1_sprint_game_run", "uya_movement=0,uya_strafe=0,uya_lock_strafe=0,r1_button=pack_jump,r1_sprint=1,r1_sprint_speed=100,r1_sprint_arm_swing=100,r1_sprint_chest_twist=100,r1_sprint_skate_left_arm=0,r1_sprint_skate_right_arm=0,trace=1,trace_frames=1" ",strafing=off,camera_mode=classic"},
+    {"r1_everyday_face", "everyday_face=40,r1_ready_stance=1,r1_crouch_face=20,trace=1" ",strafing=hold,camera_mode=shooter_strafing"},
+    {"r1_crouch_arms", "r1_ready_stance=1,r1_crouch_left_arm=100,r1_crouch_right_arm=0,r1_crouch_body=0,r1_crouch_face=0,r1_crouch_legs=0,trace=1" ",strafing=hold,camera_mode=shooter_strafing"},
     /* (r1_glide_arms, removed with the glide pose in 1.2.7) */
-    {"r1_ears", "r1_ready_stance=1,r1_crouch_ears=100,trace=1"},
-    {"r1_sprint_moves", "r1_sprint=1,r1_sprint_speed=10,r1_sprint_arm_swing=150,r1_sprint_chest_twist=120,trace=1"},
-    {"r1_sprint_skate", "r1_sprint=1,r1_sprint_speed=10,r1_sprint_arm_swing=100,r1_sprint_chest_twist=100,r1_sprint_skate_left_arm=80,r1_sprint_skate_right_arm=40,trace=1"},
+    {"r1_ears", "r1_ready_stance=1,r1_crouch_ears=100,trace=1" ",strafing=hold,camera_mode=shooter_strafing"},
+    {"r1_sprint_moves", "r1_sprint=1,r1_sprint_speed=10,r1_sprint_arm_swing=150,r1_sprint_chest_twist=120,trace=1" ",strafing=hold,camera_mode=shooter_strafing"},
+    {"r1_sprint_skate", "r1_sprint=1,r1_sprint_speed=10,r1_sprint_arm_swing=100,r1_sprint_chest_twist=100,r1_sprint_skate_left_arm=80,r1_sprint_skate_right_arm=40,trace=1" ",strafing=hold,camera_mode=shooter_strafing"},
 };
 static const combo* current;
 
@@ -157,7 +157,8 @@ static const combo* current;
 static const char* const defaults =
     "uya_movement=1,keep_momentum=1,firing_fixes=1,uya_wrench=1,uya_jump_height=heli,uya_strafe=1,flips=0,"
     "uya_lock_strafe=1,lock_camera=1,uya_camera=1,target_reticles=shown,r2_shoot=1,quick_throw=1,r1_button=combo,"
-    "trace=1,trace_frames=0";
+    "trace=1,trace_frames=0"
+    ",strafing=hold,camera_mode=shooter_strafing,aim_camera=1";
 
 /* Finds `key` in a "k=v,k=v" list; copies its value into buf. */
 static int lookup(const char* list, const char* key, char* buf, size_t size) {
