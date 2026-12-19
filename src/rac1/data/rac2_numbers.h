@@ -143,7 +143,7 @@
 #define G2_REC3_JUMP 35
 #define G2_REC3_EXIT 91
 
-/* ======== The follow camera ======== */
+/* ======== The Active Camera (Vanilla) ======== */
 
 #define G2_CAMERA_SPEED_SLOW 0.017453294f
 #define G2_CAMERA_SPEED_MEDIUM 0.022689281f

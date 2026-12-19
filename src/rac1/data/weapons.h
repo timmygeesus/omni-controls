@@ -45,6 +45,15 @@ enum G1Marker {
     G1_MARKER_SWING,   // the Swingshot's first-person one: fixed size on the point's place
 };
 
+// How an item targets outside strafing (its line's `outside` column; owner 1.2.481: outside strafing the weapons are
+// the original game's). The mod's crosshair rules (the red crosshair, crosshair targeting, the homing rule, the
+// lock-on cone) are strafing only. (The R.Y.N.O.'s picks are its own setting's everywhere: ryno.cpp.)
+enum G1Outside {
+    G1_OUTSIDE_GAME,    // the original game's own targeting, untouched (the Blaster's pick, the Devastator's lock)
+    G1_OUTSIDE_FACING,  // the Blaster's pick as a rule (lock_cam facing_enemy, G1_FACING_*), with its green marker
+                        // and homing on it, for a weapon the game gives none (the Modified Suck Cannon)
+};
+
 struct G1Weapon {
     const char* name;
     int item;              // item id
@@ -60,6 +69,11 @@ struct G1Weapon {
     int demo;              // its pause-menu item demo (G1_DEMO_*, rac1_numbers.h), G1_DEMO_NONE if not known
     G1LooksFor looks_for = G1_LOOKS_FOR_ENEMIES;  // what its crosshair looks for (above); only the others say so
     G1Marker marker = G1_MARKER_HOMING;           // how its green marker looks (above); only the others say so
+    float cone = 0.0f;     // its lock-on cone round the crosshair's line, degrees from the screen's middle
+                           // (lock_cam::cone_enemies), with the keyboard and mouse; 0: the line alone
+    float pad_cone = 0.0f; // ...on a controller (game::on_controller): wider for the precision weapons, an
+                           // easier aim with a stick (owner 1.2.478); the same as `cone` for the R.Y.N.O.
+    G1Outside outside = G1_OUTSIDE_GAME;  // how it targets outside strafing (above); only the others say so
 };
 
 // A weapon's exceptions to the rules (its line's marks):
@@ -68,11 +82,11 @@ enum G1Mark : unsigned {
                                     // Devastator's do (owner 1.2.254: none turns now; one word to bring back)
     G1_MARK_AIM_FORWARD = 1u << 1,  // its shots follow his ready-made forward (hero +0x670) as well as
                                     // his rows, so the crosshair aim turns that too (the Pyrocitor's flame)
-    G1_MARK_LOCKS_ON = 1u << 2,     // the lock-strafe mode's lock-on is handed to the gun's own lock, which the
+    G1_MARK_LOCKS_ON = 1u << 2,     // the passive camera's lock-on is handed to the gun's own lock, which the
                                     // game only makes in first person (devastator_lock, lock_cam.cpp)
     G1_MARK_THROW_SOUND = 1u << 3,  // a glove that plays the throw sound (0x1A) on release, which a
                                     // standing throw doubles (fix_double_glove_throw_sound, game.cpp)
-    G1_MARK_CROSSHAIR_TARGET = 1u << 4,  // with crosshair_targeting, in the lock-strafe mode, its auto-aim (the
+    G1_MARK_CROSSHAIR_TARGET = 1u << 4,  // with crosshair_targeting, in the passive camera, its auto-aim (the
                                     // Blaster) or lock-on (the Devastator) takes only the enemy the
                                     // crosshair is on, within its reach; the game's own picks are off
     G1_MARK_TARGET_MARKER = 1u << 5,  // its own code draws no green marker on its target: the mod draws
@@ -133,7 +147,7 @@ struct G1Shot {
     bool grows;      // grows back from its held size in flight (else full size as it leaves)
     float speed;     // its speed against the game's (1: the game's; the Suck Cannon's is about 22 units a second)
     bool carries;    // takes the shooter's own movement as it leaves (else only the aim)
-    bool homes_on_crosshair;  // with crosshair targeting, in the lock-strafe mode: homes on the crosshair's enemy
+    bool homes_on_crosshair;  // with crosshair targeting, in the passive camera: homes on the crosshair's enemy
     bool mod_flies;  // the mod's projectile carries it (else the game's flight, with the rules above)
 };
 constexpr G1Shot G1_SHOT_VANILLA{true, true, 1.0f, true, false, false};
@@ -186,7 +200,7 @@ constexpr float G1_SUCK_SHOT_LIFE_MOST = 600.0f;
 // touch sets it off; once landed any touch does. Going off: moby +0xBC (0x2AF67C / 0x2AF6A4), then the
 // contact blast and the growing blast (state 2, 0x2AF7F4), all the game's own.
 // Aimed (a look button held, pad held & G1_BUTTONS_LOOK, 0x2C3D48) it aims along the game camera's forward,
-// pitch clamped 0.5934 up / -1.3963 down, within 8.5 (11 gold): bomb_glove.cpp shows it that in the aim camera.
+// pitch clamped 0.5934 up / -1.3963 down, within 8.5 (11 gold): bomb_glove.cpp shows it that in the passive camera.
 constexpr int G1_BOMB_HELD = 0;         // the bomb's state (moby +0x20) in the glove
 constexpr int G1_BOMB_FLYING = 1;       // ...in flight
 // A glove (G1_MARK_GLOVE_RELEASE: the Bomb 0x2C3B34..0x2C3BE4, Mine 0x2C2F40.., Doom 0x2C8EC4.., Decoy 0x2D3C8C..
@@ -198,7 +212,7 @@ constexpr int G1_GLOVE_THROWING = 3;
 constexpr int G1_GLOVE_STAND_RELEASE = 16;
 constexpr int G1_GLOVE_MOVING_RELEASE = 17;
 
-// How a glove's throw flies, for the aim camera's landing point (gloves.cpp, "Gloves aim with the aim camera";
+// How a glove's throw flies, for the passive camera's landing point (gloves.cpp, "Gloves aim with the passive camera";
 // owner 1.2.235: each at its own vanilla shape and reach, the reach columns above). The Bomb Glove's own aim is
 // bomb_glove.cpp's (snap, homing). velocity: where in the held thing's vars its velocity sits (units a tick; the
 // game's landing marker is worked out from it, its flight adds it to its place). speed and fall are x frame time /
@@ -245,13 +259,13 @@ constexpr float G1_BOMB_FALL = 11.0f;        // x frame time squared: taken off 
 constexpr float G1_BOMB_HAND_TURN = -0.361968f;
 constexpr float G1_BOMB_HAND_OUT = 0.859039f;
 constexpr float G1_BOMB_HAND_UP = 0.49082f;
-// The Modified Bomb Glove's aim in the aim camera (bomb_glove.cpp; owner 1.2.204, back in 1.2.224): the screen's
+// The Modified Bomb Glove's aim in the passive camera (bomb_glove.cpp; owner 1.2.204, back in 1.2.224): the screen's
 // middle within the reach of his hand (gold too); a live enemy within the snap of that point takes its place; thrown
 // at the speed (units a second, x frame time a tick; vanilla 8.5) with the game's fall, homing on that enemy.
 constexpr float G1_BOMB_AIM_REACH = 15.0f;  // the laser's look; the aim and lock-on stay within reach() (owner 1.2.225)
 // An aim point past the radius drops straight down onto the ground below it, at most this far.
 constexpr float G1_BOMB_DROP_MOST = 30.0f;
-constexpr float G1_BOMB_AIM_SPEED = G1_BOMB_THROW_SPEED;  // owner 1.2.227: the follow camera's (vanilla) lob, was 20
+constexpr float G1_BOMB_AIM_SPEED = G1_BOMB_THROW_SPEED;  // owner 1.2.227: the Active Camera (Vanilla)'s (vanilla) lob, was 20
 constexpr float G1_BOMB_SNAP = 3.0f;
 // An explosion's blast as the game makes one (SendRadialMessageToMobys, L00 0x25BA50, after
 // coll_sphere_mobys 0x1F2BE8 lists what is within `radius`): the same `damage` to everything in it (no
@@ -301,26 +315,30 @@ constexpr int G1_PICTURE_GLOVE_MARKER_2 = 18;
 //   11, 12: 17 and 18, the gloves' landing marker's two pictures (three small pointed ticks; a ring
 //           broken into three arcs; which number is which not known). Look really good (owner,
 //           1.2.252); weapons' crosshairs 1.2.252-1.2.254, then back to vanilla.
+// Each line's `pack_folder`: where OpenRAC's texture pack keeps its picture (`<game data>/texture_packs/<pack>/`, its
+// one SVG there), for the markers the mod draws itself (world_markers.cpp, "Green markers stay on their enemies");
+// none for a picture with no folder there, which stays the game's drawing.
 struct G1Crosshair {
     int picture;
     const char* used_by;
+    const char* pack_folder;
 };
 inline constexpr G1Crosshair k_g1_crosshairs[] = {
-    {13, "objects on Gaspar, Quartu and Veldin 2 (classes 1206 and 256)"},
-    {31, "nothing"},
-    {32, "nothing"},
-    {G1_RETICLE_SUCK_CANNON, "Suck Cannon"},
-    {34, "nothing"},
-    {G1_RETICLE_RYNO, "R.Y.N.O."},
-    {G1_RETICLE_SWINGSHOT, "Swingshot"},
-    {G1_RETICLE_WRENCH, "wrench throw"},
-    {G1_RETICLE_BLASTER, "Blaster"},
-    {G1_RETICLE_DEVASTATOR, "Devastator"},
+    {13, "objects on Gaspar, Quartu and Veldin 2 (classes 1206 and 256)", nullptr},
+    {31, "nothing", nullptr},
+    {32, "nothing", nullptr},
+    {G1_RETICLE_SUCK_CANNON, "Suck Cannon", "HUD/Reticles/Suck Cannon"},
+    {34, "nothing", nullptr},
+    {G1_RETICLE_RYNO, "R.Y.N.O.", "HUD/Reticles/R.Y.N.O"},
+    {G1_RETICLE_SWINGSHOT, "Swingshot", "HUD/Reticles/Swingshot"},
+    {G1_RETICLE_WRENCH, "wrench throw", "HUD/Reticles/Wrench"},
+    {G1_RETICLE_BLASTER, "Blaster", "HUD/Reticles/Blaster"},
+    {G1_RETICLE_DEVASTATOR, "Devastator", "HUD/Reticles/Devastator"},
     // The throwing gloves' landing marker's two pictures (its draw callback, 0x2ADE90, takes them from the same
     // table, as effect pictures 17 and 18): here to see how they look flat, for the Bomb Glove's Crosshair aim's
     // reticle (docs-archive/BOMB-GLOVE-MODES.md).
-    {G1_PICTURE_GLOVE_MARKER_1, "the gloves' landing marker (first picture)"},
-    {G1_PICTURE_GLOVE_MARKER_2, "the gloves' landing marker (second picture)"},
+    {G1_PICTURE_GLOVE_MARKER_1, "the gloves' landing marker (first picture)", nullptr},
+    {G1_PICTURE_GLOVE_MARKER_2, "the gloves' landing marker (second picture)", nullptr},
 };
 constexpr int G1_CROSSHAIR_COUNT = sizeof k_g1_crosshairs / sizeof k_g1_crosshairs[0];
 
@@ -335,6 +353,12 @@ constexpr std::uint32_t G1_COLOUR_MARKER_GREEN = 0xFF0FFF0Fu;  // the target mar
 // raised by the target's aim height (its target record +0x10, else G1_TARGET_HEIGHT_DEFAULT), sized
 // |0.9 - 0.65 x distance from the camera / 50|, turned 0.
 constexpr float G1_TARGET_HEIGHT_DEFAULT = 0.5f;
+// The Blaster's pick (Weapon_Blaster_PickTarget, L00 0x2B5998, read 1.2.481): the game's target list (flag 0x1000),
+// each one's aim point (place + aim height) within 20 of the shot's start and within G1_FACING_ANGLE of the gun's
+// heading (when past it, less the angle its size takes), a clear line to it from the camera and from the start
+// (0x1EFFF0); the nearest. (The game stops at the first one with a blocked line; the mod passes over it.)
+constexpr float G1_BLASTER_PICK_REACH = 20.0f;
+constexpr float G1_FACING_ANGLE = 0x1.41b2f8p-3f;  // 0.15708 radians (9 degrees), word 0x3E20D97C
 constexpr float G1_MARKER_SIZE = 0.9f;
 constexpr float G1_MARKER_SHRINK = 0.65f;
 constexpr float G1_MARKER_SHRINK_DISTANCE = 50.0f;
@@ -362,6 +386,53 @@ constexpr unsigned G1_DEVASTATOR_COOLDOWN = 0x00;     // s32, 0: ready
 constexpr unsigned G1_DEVASTATOR_LOCK = 0x10;         // u32: the locked enemy's moby, 0 none
 constexpr unsigned G1_DEVASTATOR_LOCK_TICKS = 0x14;   // s32: ticks it is kept
 constexpr unsigned G1_DEVASTATOR_LOCK_HEIGHT = 0x18;  // f32: where on it, over its place
+
+// The R.Y.N.O.'s two target picks (RynoUpdate L00 0x2CDAB8; both are FindBestTargetMoby 0x2CD7B0, the hook
+// Weapon_Ryno_PickTarget, from the camera's angles). The aim target, which gets the green marker and missile 1
+// (0x2CDB94, each tick while ready): from the muzzle, enemies drawn last frame (OMNI_MOBY_DRAWN), within
+// G1_RYNO_AIM_ANGLE across and up/down of the view and G1_RYNO_AIM_REACH. Each later missile's (0x2CE27C, after each
+// shot): from the R.Y.N.O.'s place, any way (pi), within G1_RYNO_SALVO_REACH, drawn or not, not one in the salvo's
+// list. Both: the best by distance x (1 + yaw gap^2 x pitch gap^2) (within 5: distance / 5), with a clear line.
+constexpr float G1_RYNO_AIM_ANGLE = 0x1.b2ba8p+0f;  // 1.698 radians (97 degrees) each way (word 0x3FD95D40)
+constexpr float G1_RYNO_AIM_REACH = 80.0f;
+constexpr float G1_RYNO_SALVO_REACH = 100.0f;
+constexpr int G1_RYNO_SALVO_SIZE = 7;               // missiles a salvo, and its list's length
+constexpr unsigned G1_RYNO_TARGET = 0x00;           // in its variables: u32, the aim target's moby, 0 none
+constexpr unsigned G1_RYNO_SHOTS = 0x04;            // u8: missiles fired this salvo
+constexpr unsigned G1_RYNO_SALVO_LIST = 0x18;       // u32 x G1_RYNO_SALVO_SIZE: the salvo's targets so far
+constexpr unsigned G1_RYNO_AIM_HEIGHT = 0x0C;       // f32: the aim target's aim height (its marker sits that far up)
+// Its states (moby +0x20, RynoUpdate's switch at 0x2CDD24): 2 and 3 ready (the aim pick runs, the green marker
+// shows), G1_RYNO_STATE_SALVO firing (a missile each 9 ticks, no marker), then G1_RYNO_STATE_RELOAD for 60 ticks
+// (0x2CE1B8, its timer +0x06; no marker), then 2 again. During the salvo +0x00 is the next missile's target; in the
+// wait it is the pick made after the last shot, for no missile.
+constexpr int G1_RYNO_STATE_SALVO = 4;
+constexpr int G1_RYNO_STATE_RELOAD = 5;
+// Its green marker (0x2CDCA4): picture G1_RETICLE_RYNO, sized |G1_MARKER_SIZE - G1_MARKER_SHRINK x the distance
+// from the camera / G1_RYNO_MARKER_SHRINK_DISTANCE| (the R.Y.N.O.'s own distance, not the other markers' 50).
+constexpr float G1_RYNO_MARKER_SHRINK_DISTANCE = 150.0f;
+// The lock-on cone (lock_cam::cone_enemies): a wall hit this close before an enemy's aim point is its own floor or
+// skin, not a wall between (the mod's own number).
+constexpr float G1_CONE_WALL_SLACK = 1.0f;
+// A queued marker's side (the reticle drawer, 0x1EDFB8 into 0x1FAC70): 40 x its scale, in the game's picture's
+// pixels (448 down), centred on its point.
+constexpr float G1_RETICLE_SIDE = 40.0f;
+// ...shown upside down from its texture-pack file: the Blaster's file has its three notches at 2, 6 and 10 o'clock,
+// the game shows them at 12, 4 and 8 (owner's picture, 1.2.480). Every reticle file is the same left and right, so
+// upside down and half a turn look alike.
+constexpr bool G1_RETICLE_UPSIDE_DOWN = true;
+// The reticle queue (addresses.h reticle_queue; filled by EffectQueue_Add 0x1EE2E0, drawn and emptied by 0x1EE3C0,
+// at most G1_RETICLE_QUEUE_MOST): entries of G1_RETICLE_ENTRY bytes, their count at G1_RETICLE_COUNT. An entry: its
+// point in the level +0x00 (f32 x3), scale +0x10, colour +0x14, picture +0x18, turn +0x1C (radians: 0x1FAC70's
+// angle), placed +0x24 (s16; 0: a crosshair, on the screen, not at a point).
+constexpr int G1_RETICLE_QUEUE_MOST = 3;
+constexpr unsigned G1_RETICLE_ENTRY = 0x30;
+constexpr unsigned G1_RETICLE_COUNT = 0xC0;
+constexpr unsigned G1_RETICLE_POINT = 0x00;
+constexpr unsigned G1_RETICLE_SCALE = 0x10;
+constexpr unsigned G1_RETICLE_COLOUR = 0x14;
+constexpr unsigned G1_RETICLE_PICTURE = 0x18;
+constexpr unsigned G1_RETICLE_TURN = 0x1C;
+constexpr unsigned G1_RETICLE_PLACED = 0x24;
 
 // The Swingshot's targets, one line each (swingshot.cpp). The game looks for them each tick the Swingshot is
 // in hand (its item input, case 12, L00 0x228C78): swing targets at 0x222668 (pick: hero +0x990), grapple
@@ -414,6 +485,15 @@ inline constexpr G1MarkerLook k_g1_marker_looks[] = {
     {true,  0.0f,                     true,  G1_COLOUR_MARKER_GREEN,     true},   // G1_MARKER_HOMING
     {false, G1_SWINGSHOT_MARKER_SIZE, false, G1_COLOUR_SWINGSHOT_MARKER, false},  // G1_MARKER_SWING
 };
+// Whether a queued picture's colour is a green marker's (the game's own markers use the homing look's green).
+constexpr bool g1_green_marker(std::uint32_t colour) {
+    for (const G1MarkerLook& look : k_g1_marker_looks) {
+        if (look.colour == colour) {
+            return true;
+        }
+    }
+    return false;
+}
 // The level's boxes (the disc's `cuboids`): 0x80 each, place at +0x30, three rows at +0x40; a point is inside
 // when (point - place) times the rows is within -1..1 on each.
 constexpr unsigned G1_CUBOID_SIZE = 0x80;
@@ -443,13 +523,13 @@ constexpr float OMNI_AIM_DISTANCE_WRENCH = 8.0f;
 inline constexpr G1Weapon k_g1_weapons[] = {
     // name            item                class  crosshair              colour               aim               marks                                                     red    reach  gold   demo  (looks for, marker: when not enemies, homing)
     {"Wrench",         G1_ITEM_WRENCH,     0x47,  G1_RETICLE_WRENCH,     G1_COLOUR_WRENCH,    G1_AIM_LEVEL,     G1_MARK_NO_AMMO,                                          true,  8.4f,  0.0f,  G1_DEMO_NONE},
-    {"Suck Cannon",    G1_ITEM_SUCK_CANNON, 0x351, G1_RETICLE_SUCK_CANNON, G1_COLOUR_RED,      G1_AIM_CROSSHAIR, G1_MARK_CROSSHAIR_TARGET | G1_MARK_TARGET_MARKER | G1_MARK_AMMO_HELD | G1_MARK_HAS_GOLD, true,  60.0f, 0.0f,  G1_DEMO_NONE},
+    {"Suck Cannon",    G1_ITEM_SUCK_CANNON, 0x351, G1_RETICLE_SUCK_CANNON, G1_COLOUR_RED,      G1_AIM_CROSSHAIR, G1_MARK_CROSSHAIR_TARGET | G1_MARK_TARGET_MARKER | G1_MARK_AMMO_HELD | G1_MARK_HAS_GOLD, true,  60.0f, 0.0f,  G1_DEMO_NONE, G1_LOOKS_FOR_ENEMIES, G1_MARKER_HOMING, 0.0f, 5.0f, G1_OUTSIDE_FACING},
     {"Bomb Glove",     G1_ITEM_BOMB_GLOVE, 0xC0,  G1_CROSSHAIR_NONE,     0,                   G1_AIM_LEVEL,     G1_MARK_THROW_SOUND | G1_MARK_HAS_GOLD | G1_MARK_GLOVE_RELEASE | G1_MARK_AIMS_WITH_LOOK | G1_MARK_PICKS_ENEMY | G1_MARK_GLOVE_FIRE,                true,  8.5f,  11.0f, G1_DEMO_NONE, G1_LOOKS_FOR_OWN_LOCK},
-    {"Devastator",     G1_ITEM_DEVASTATOR, 0x9D,  G1_RETICLE_DEVASTATOR, G1_COLOUR_DARK_RED,  G1_AIM_CROSSHAIR, G1_MARK_LOCKS_ON|G1_MARK_CROSSHAIR_TARGET | G1_MARK_HAS_GOLD,                true,  70.0f, 0.0f,  G1_DEMO_NONE},
+    {"Devastator",     G1_ITEM_DEVASTATOR, 0x9D,  G1_RETICLE_DEVASTATOR, G1_COLOUR_DARK_RED,  G1_AIM_CROSSHAIR, G1_MARK_LOCKS_ON|G1_MARK_CROSSHAIR_TARGET | G1_MARK_HAS_GOLD,                true,  70.0f, 0.0f,  G1_DEMO_NONE, G1_LOOKS_FOR_ENEMIES, G1_MARKER_HOMING, 0.0f, 5.0f},
     {"Swingshot",      12,                 0xD0,  G1_RETICLE_SWINGSHOT,  G1_COLOUR_SWINGSHOT, G1_AIM_LEVEL,     G1_MARK_NO_AMMO,                                          true,  30.0f, 0.0f,  G1_DEMO_NONE, G1_LOOKS_FOR_SWING_POINTS, G1_MARKER_SWING},
     {"Visibomb Gun",   13,                 0xA3,  G1_CROSSHAIR_NONE,     0,                   G1_AIM_LEVEL,     0,                                                        true,  0.0f,  0.0f,  G1_DEMO_NONE},
     {"Taunter",        14,                 0xAF,  G1_CROSSHAIR_NONE,     0,                   G1_AIM_LEVEL,     G1_MARK_NO_AMMO,                                          true,  30.0f, 0.0f,  G1_DEMO_NONE},
-    {"Blaster",        G1_ITEM_BLASTER,    0xA8,  G1_RETICLE_BLASTER,    G1_COLOUR_RED,       G1_AIM_CROSSHAIR, G1_MARK_CROSSHAIR_TARGET | G1_MARK_HAS_GOLD,                                 true,  23.3f, 30.0f, G1_DEMO_BLASTER_SPIN},
+    {"Blaster",        G1_ITEM_BLASTER,    0xA8,  G1_RETICLE_BLASTER,    G1_COLOUR_RED,       G1_AIM_CROSSHAIR, G1_MARK_CROSSHAIR_TARGET | G1_MARK_HAS_GOLD,                                 true,  23.3f, 30.0f, G1_DEMO_BLASTER_SPIN, G1_LOOKS_FOR_ENEMIES, G1_MARKER_HOMING, 0.0f, 5.0f},
     {"Pyrocitor",      16,                 0xB0,  G1_CROSSHAIR_NONE,     0,                   G1_AIM_CROSSHAIR, G1_MARK_AIM_FORWARD | G1_MARK_HAS_GOLD,                                      true,  12.0f, 16.0f, G1_DEMO_NONE},
     {"Mine Glove",     G1_ITEM_MINE_GLOVE, 0xBE,  G1_CROSSHAIR_NONE,     0,                   G1_AIM_LEVEL,     G1_MARK_THROW_SOUND | G1_MARK_HAS_GOLD | G1_MARK_GLOVE_FIRE | G1_MARK_GLOVE_RELEASE | G1_MARK_AIMS_WITH_LOOK,                                      true,  6.0f,  12.0f, G1_DEMO_NONE},
     {"Walloper",       18,                 0xB4,  G1_CROSSHAIR_NONE,     0,                   G1_AIM_LEVEL,     G1_MARK_NO_AMMO,                                          true,  0.0f,  0.0f,  G1_DEMO_NONE},
@@ -457,7 +537,7 @@ inline constexpr G1Weapon k_g1_weapons[] = {
     {"Glove of Doom",  G1_ITEM_GLOVE_OF_DOOM, 0xE5,  G1_CROSSHAIR_NONE,     0,                   G1_AIM_LEVEL,     G1_MARK_THROW_SOUND | G1_MARK_HAS_GOLD | G1_MARK_GLOVE_FIRE | G1_MARK_GLOVE_RELEASE,                                      true,  3.5f,  0.0f,  G1_DEMO_NONE},
     {"Morph-o-Ray",    21,                 0xB9,  G1_CROSSHAIR_NONE,     0,                   G1_AIM_LEVEL,     G1_MARK_NO_AMMO | G1_MARK_HAS_GOLD,                                          true,  8.0f,  0.0f,  G1_DEMO_MORPH_O_RAY},
     {"Hydrodisplacer", 22,                 0x4E3, G1_CROSSHAIR_NONE,     0,                   G1_AIM_LEVEL,     G1_MARK_NO_AMMO,                                          false, 0.0f,  0.0f,  G1_DEMO_NONE},
-    {"R.Y.N.O.",       G1_ITEM_RYNO,       0x1C6, G1_RETICLE_RYNO,       G1_COLOUR_RED,       G1_AIM_CROSSHAIR, 0,                                                        true,  80.0f, 0.0f,  G1_DEMO_RYNO},
+    {"R.Y.N.O.",       G1_ITEM_RYNO,       0x1C6, G1_RETICLE_RYNO,       G1_COLOUR_RED,       G1_AIM_CROSSHAIR, 0,                                                        true,  80.0f, 0.0f,  G1_DEMO_RYNO, G1_LOOKS_FOR_ENEMIES, G1_MARKER_HOMING, 30.0f, 30.0f},
     {"Drone Device",   24,                 0x1E3, G1_CROSSHAIR_NONE,     0,                   G1_AIM_LEVEL,     G1_MARK_GLOVE_FIRE,                                       true,  4.0f,  0.0f,  G1_DEMO_NONE},
     {"Decoy Glove",    G1_ITEM_DECOY_GLOVE, 0x232, G1_CROSSHAIR_NONE,     0,                   G1_AIM_LEVEL,     G1_MARK_THROW_SOUND | G1_MARK_HAS_GOLD | G1_MARK_GLOVE_FIRE | G1_MARK_GLOVE_RELEASE | G1_MARK_AIMS_WITH_LOOK,                                      true,  3.5f,  0.0f,  G1_DEMO_NONE},
 };
@@ -534,6 +614,17 @@ constexpr G1LooksFor g1_looks_for(const G1Weapon* w) {
 // How its green marker looks (an item with no line: the homing weapons').
 constexpr const G1MarkerLook& g1_marker_look(const G1Weapon* w) {
     return k_g1_marker_looks[w != nullptr ? w->marker : G1_MARKER_HOMING];
+}
+
+// Its lock-on cone round the crosshair's line, radians from the screen's middle (0: the line alone): its
+// controller's when `controller`.
+constexpr float g1_cone(const G1Weapon* w, bool controller) {
+    return w != nullptr ? (controller ? w->pad_cone : w->cone) * 0.017453292f : 0.0f;
+}
+
+// How it targets outside strafing (an item with no line: the game's own).
+constexpr G1Outside g1_outside(const G1Weapon* w) {
+    return w != nullptr ? w->outside : G1_OUTSIDE_GAME;
 }
 
 // How far the weapon reaches: its gold version's when `gold` (and it differs), or 0 if none.
