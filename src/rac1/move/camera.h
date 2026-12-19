@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Omni Controls: how fast the right stick turns the follow camera, and Up Your Arsenal's camera
+ * Omni Controls: how fast the right stick turns the Active Camera (Vanilla), and Up Your Arsenal's camera
  * values. The mod never turns the camera itself: each update it adjusts the gain the game is about
  * to use (the game reloads its own gain from its table every update anyway).
  *

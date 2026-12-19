@@ -70,7 +70,7 @@ typedef struct omni_swing_view {
     int timer;          /* ticks in this state */
     int square_age;
     int cross_age;
-    int r1_held;        /* R1 (or R2, which the game reads with it) */
+    int crouch_held;        /* either of the game's crouch buttons */
     int magnet_ground;  /* on magnetic ground: no jumping out of the throw */
     int slip;           /* on slippery ground: no Square */
     int wrench_out;     /* the wrench is thrown and not back yet */
@@ -80,7 +80,7 @@ typedef struct omni_swing_view {
 /* What happens to the swing this tick. */
 enum {
     OMNI_SWING_STAY,
-    OMNI_SWING_CHAIN,  /* Square: the next swing (or the throw again with R1) */
+    OMNI_SWING_CHAIN,  /* Square: the next swing (or the throw again with crouch held) */
     OMNI_SWING_JUMP,   /* X: jump out */
     OMNI_SWING_RUN,    /* run out */
     OMNI_SWING_STAND,
@@ -117,8 +117,8 @@ static inline int omni_rac1_swing_outcome(const omni_swing_view* v, const omni_t
     const int throwing = v->state == G1_STATE_CROUCH_SWING;
     const int past_open = !v->blending && v->frame >= (float)f.open;
 
-    /* Throw again: R1 held, late enough into the throw. */
-    if (throwing && past_open && v->timer > omni_g1_ticks(G1_THROW_AGAIN_TICKS, t) && v->r1_held
+    /* Throw again: Stance held, late enough into the throw. */
+    if (throwing && past_open && v->timer > omni_g1_ticks(G1_THROW_AGAIN_TICKS, t) && v->crouch_held
         && omni_press_within(v->square_age, chain)) {
         return OMNI_SWING_CHAIN;
     }
@@ -154,7 +154,7 @@ static inline int omni_rac2_swing_outcome(const omni_swing_view* v, const omni_t
     }
 
     if (!v->wrench_out && !v->slip && !v->blending && v->frame >= (float)f.open) {
-        if (throwing && v->timer >= omni_g2_ticks(G2_THROW_AGAIN_TICKS, t) && v->r1_held
+        if (throwing && v->timer >= omni_g2_ticks(G2_THROW_AGAIN_TICKS, t) && v->crouch_held
             && omni_press_within(v->square_age, chain)) {
             return OMNI_SWING_CHAIN;
         }

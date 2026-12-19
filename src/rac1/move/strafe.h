@@ -2,7 +2,7 @@
  *
  * Omni Controls: the Up Your Arsenal strafe as pure decisions - which way the stick points, the
  * pause when changing sides, flips, the hip twist, turning to the camera from a stand, stepping the
- * run animation backwards for the backpedal, R2 as the fire button, and strafing on walls.
+ * run animation backwards for the backpedal, Shoot as the fire button, and strafing on walls.
  * Sources: rac2-decomp's strafe code (its sector, side, flip, drift and twist functions) and UYA's
  * (rac3-decomp hero_strafe_walk, hero_walk_jump).
  */
@@ -45,7 +45,7 @@ static inline int omni_backpedalling(int sector, float stick) {
 }
 
 /* Strafing, the stick points into his back half: straight back or a back diagonal (pad y down,
- * as in omni_stick_sector). R1's movement rests there; straight sideways is still the front. */
+ * as in omni_stick_sector). Stance's movement rests there; straight sideways is still the front. */
 static inline int omni_stick_behind(float y) {
     return y > 0.0f;
 }
@@ -150,7 +150,7 @@ static inline float omni_flip_drift_start(const omni_tick* t) {
     return g2_speed(G2_FLIP_DRIFT_START, t);
 }
 
-/* ---- A second fire button ("R2 shoots": the shoot action's button shown as the game's fire) ---- */
+/* ---- A second fire button ("Shoot": the shoot action's button shown as the game's fire) ---- */
 
 /* Button bits with `from` moved onto `to`. */
 static inline unsigned omni_button_as(unsigned buttons, unsigned from, unsigned to) {
