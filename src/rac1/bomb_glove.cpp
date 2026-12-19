@@ -3,7 +3,7 @@
 // "Modified Bomb Glove" (bomb_glove.h). Steers the game's own code (Moby192Update L00 0x2C39D0,
 // the bomb's HeroBombUpdate 0x2AEDD0).
 //
-// In the lock-strafe mode (two aims, setting bomb_glove_aim, owner 2026-12-16: Floor as below, `floor_mode`;
+// In the passive camera (two aims, setting bomb_glove_aim, owner 2026-12-16: Floor as below, `floor_mode`;
 // Crosshair, `crosshair_mode`: what the screen's middle looks at within the glove's reach, the enemy only with the
 // crosshair on him, lock_cam::crosshair_aim; everything after the aim is shared):
 // 1. The glove's update sees a look button held (gloves.cpp, G1_MARK_AIMS_WITH_LOOK: L1 in OMNI_PAD_HELD, put back
@@ -30,8 +30,8 @@
 //    marker's point (OMNI_BOMB_MARKER). The mod's FX_DrawWorldQuad hook (`on_world_quad`) rewrites the four
 //    colour words of those quads before the game's. Research: side-session notes glove-marker-draw.md.
 //
-// In the classic follow camera (owner 1.2.209: no lock-on there; its own setting since 1.2.231, "Gloves: no lock-on
-// in the classic camera", asked by gloves.cpp for a G1_MARK_PICKS_ENEMY glove): the game's own throw, but its enemy
+// In the Active Camera (Vanilla) (owner 1.2.209: no lock-on there; its own setting since 1.2.231, "Gloves: no lock-on
+// in the Active Camera (Vanilla)", asked by gloves.cpp for a G1_MARK_PICKS_ENEMY glove): the game's own throw, but its enemy
 // pick (the unaimed throw's, within 15: L00 0x2C4074..0x2C4220) and its lead on what the path meets
 // (OMNI_BOMB_LEAD_*, 0x2AE328) are undone (`unpick_before` / `unpick_after`). Needs no hook of its own.
 #include "rac1/bomb_glove.h"
@@ -39,17 +39,6 @@
 #include <cmath>
 #include <cstdio>
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>  // VirtualQuery: whether a record past main memory is mapped (`reachable`)
-#undef near  // windows.h's old macros, names this file uses
-#undef far
-#endif
 
 #include "openrac/games/rac1.hpp"
 
@@ -74,7 +63,7 @@ namespace hp = ::openrac::rac1;
 bool s_trace = false;
 bool s_modified = false;     // loaded (the bomb's hook taken)
 bool s_said = false;         // the trace said it once this aim
-bool s_said_follow = false;  // ...that the follow camera's pick was undone, once this aim
+bool s_said_follow = false;  // ...that the Active Camera (Vanilla)'s pick was undone, once this aim
 bool s_arc_on = false;       // Debug: the arc line (arc_lines)
 bool s_crosshair = false;    // the aim: Crosshair, else Floor (bomb_glove_aim)
 
@@ -304,32 +293,6 @@ game::gaddr s_red_vars = 0;  // its vars (its marker's point at +OMNI_BOMB_MARKE
 game::gaddr s_thrown_bomb = 0;
 game::gaddr s_thrown_vars = 0;
 
-// Whether `size` bytes at game address `at` are mapped in this process, read and write. The marker's records lie
-// on its draw callback's stack, past the 32 MB of main memory the mod usually reads (1.2.243: `game::valid` refused
-// them, so 1.2.241-1.2.242 never saw one); Windows says whether the port maps them. Linux: main memory only.
-bool reachable(std::uint32_t at, std::uint32_t size) {
-    if (at == 0) {
-        return false;
-    }
-    if (game::valid(at) && game::valid(at + size - 1u)) {
-        return true;
-    }
-#ifdef _WIN32
-    const auto* p = static_cast<const char*>(game::mod().memory().pointer(at));
-    MEMORY_BASIC_INFORMATION info;
-    if (VirtualQuery(p, &info, sizeof info) != sizeof info || info.State != MEM_COMMIT) {
-        return false;
-    }
-    if ((info.Protect & (PAGE_READWRITE | PAGE_EXECUTE_READWRITE)) == 0 || (info.Protect & PAGE_GUARD) != 0) {
-        return false;
-    }
-    const char* end = static_cast<const char*>(info.BaseAddress) + info.RegionSize;
-    return p + size <= end;
-#else
-    return false;
-#endif
-}
-
 // Whether a bomb's marker may still be drawn: not deleted, the same vars.
 bool marker_alive(game::gaddr bomb, game::gaddr vars) {
     return bomb != 0 && !deleted(bomb) && game::peek<std::uint32_t>(bomb + OMNI_MOBY_DATA) == vars;
@@ -370,7 +333,7 @@ bool on_marker(std::uint32_t matrix, game::gaddr vars) {
 // given the red colour words before the game's draws it. The record is the callback's own, on its stack.
 template <class Original>
 void on_world_quad(Original& original, std::uint32_t quad, std::uint32_t matrix, std::int32_t mode) {
-    if ((s_red_on || s_thrown_bomb != 0) && reachable(quad, 0x90u) && reachable(matrix, 0x40u)
+    if ((s_red_on || s_thrown_bomb != 0) && game::reachable(quad, 0x90u) && game::reachable(matrix, 0x40u)
         && game::peek<std::uint32_t>(quad + 0x88u) == kMarkerAlphaLo
         && game::peek<std::uint32_t>(quad + 0x8Cu) == kMarkerAlphaHi) {
         if ((s_red_on && on_marker(matrix, s_red_vars))
@@ -397,24 +360,18 @@ void hand_point(float up, float out[3]) {
     out[2] = game::peek<float>(game::hero_at(OMNI_HERO_POS_Z)) + up;
 }
 
-// The landing marker (at `marker` in the held thing's vars) put where its throw first touches something: the throw
-// (from `from`, velocity v units a tick, falling by `fall` a tick) flown a tick at a time with the game's line test,
-// as the Debug arc line. On flat ground that is the aim point; a wall or ledge in the way, there. Nothing touched
-// within kArcTicks: the game's marker stays. Every throwing glove (gloves.cpp).
-void place_marker(std::uint32_t held, std::uint32_t marker, const float from[3], const float v[3], float fall) {
-    const game::gaddr vars = game::valid(held) ? game::peek<std::uint32_t>(held + OMNI_MOBY_DATA) : 0;
-    if (!game::valid(vars)) {
-        return;
-    }
+// Where a throw (from `from`, velocity v units a tick, falling by `fall` a tick) first touches something, flown a tick
+// at a time with the game's line test, as the Debug arc line; the held thing (0: none) skipped. False: nothing
+// touched within kArcTicks.
+static bool first_touch(std::uint32_t held, const float from[3], const float v[3], float fall, projectile::Shot& shot) {
     const omni_tick tick = game::read_tick();
     const float fs = tick.fs > 0.0f ? tick.fs : 1.0f;
-    projectile::Shot shot;
     for (int i = 0; i < 3; ++i) {
         shot.point[i] = from[i];
         shot.velocity[i] = v[i];
     }
     shot.gravity = fall / (fs * fs);
-    s_held_slot = game::mod().moby_slot_of(held);  // not the thing itself, at his hand
+    s_held_slot = game::valid(held) ? game::mod().moby_slot_of(held) : -1;  // not the thing itself, at his hand
     bool touched = false;
     for (int t = 0; t < kArcTicks && !touched; ++t) {
         const projectile::End end = projectile::fly(game::mod(), shot, fs, s_hero_slot, skip, nullptr);
@@ -425,7 +382,19 @@ void place_marker(std::uint32_t held, std::uint32_t marker, const float from[3],
         }
     }
     s_held_slot = -1;
-    if (!touched) {
+    return touched;
+}
+
+// The landing marker (at `marker` in the held thing's vars) put where its throw first touches something
+// (first_touch). On flat ground that is the aim point; a wall or ledge in the way, there. Nothing touched within
+// kArcTicks: the game's marker stays. Every throwing glove (gloves.cpp).
+void place_marker(std::uint32_t held, std::uint32_t marker, const float from[3], const float v[3], float fall) {
+    const game::gaddr vars = game::valid(held) ? game::peek<std::uint32_t>(held + OMNI_MOBY_DATA) : 0;
+    if (!game::valid(vars)) {
+        return;
+    }
+    projectile::Shot shot;
+    if (!first_touch(held, from, v, fall, shot)) {
         return;
     }
     // Lifted off the surface along its normal (the exact touch point sat in or under the drawn floor; the game's own
@@ -443,31 +412,29 @@ void place_marker(std::uint32_t held, std::uint32_t marker, const float from[3],
     }
 }
 
-// The aim camera's landing point for a glove's throw from `from` (shared by every throwing glove, gloves.cpp):
-// where the screen's middle points within G1_BOMB_AIM_REACH; past `most` across of Ratchet, where its line leaves
-// that radius, dropped onto the ground (owner 1.2.225). False: no camera view.
-bool aim_point(const float from[3], float most, float point[3]) {
+// The passive camera's landing point for a glove's throw from `from` (shared by every throwing glove, gloves.cpp):
+// where the screen's middle points within G1_BOMB_AIM_REACH; past `most` across of the throw point (his hand, as the
+// game measures its own throws: 0x2C3D1C, so it lands where the vanilla throw does; owner 1.2.341, it was measured
+// from his feet, 0.86 short and to one side), where its line leaves that radius, dropped onto the ground (owner
+// 1.2.225). False: no camera view.
+bool aim_point(const float from[3], float most, float point[3], bool* capped) {
+    if (capped != nullptr) {
+        *capped = false;
+    }
     if (!lock_cam::crosshair_aim_point(from, G1_BOMB_AIM_REACH, point)) {
         return false;
     }
     note_skips();
-    float hero[3];
-    hero_place(hero);
-    if (across(point, hero) > most) {
-        const float gx = point[0] - from[0], gy = point[1] - from[1];
-        const float fx = from[0] - hero[0], fy = from[1] - hero[1];
-        // from + t x gap crosses the radius: |f + t g|^2 = most^2, the larger root (from lies inside it)
-        const float a = gx * gx + gy * gy;
-        const float bh = fx * gx + fy * gy;
-        const float c = fx * fx + fy * fy - most * most;
-        const float disc = bh * bh - a * c;
-        if (a > 1e-6f && disc >= 0.0f) {
-            const float t = (-bh + std::sqrt(disc)) / a;
-            for (int i = 0; i < 3; ++i) {
-                point[i] = from[i] + (point[i] - from[i]) * t;
-            }
-            drop_to_ground(point);
+    const float gap = across(point, from);
+    if (gap > most && gap > 1e-3f) {
+        if (capped != nullptr) {
+            *capped = true;
         }
+        const float t = most / gap;
+        for (int i = 0; i < 3; ++i) {
+            point[i] = from[i] + (point[i] - from[i]) * t;
+        }
+        drop_to_ground(point);
     }
     return true;
 }
@@ -489,12 +456,73 @@ game::gaddr held_bomb(std::uint32_t glove) {
     return game::valid(bomb) && game::peek<std::uint8_t>(bomb + OMNI_MOBY_STATE) == G1_BOMB_HELD ? bomb : 0;
 }
 
+// The game's own unaimed throw with no enemy picked (0x2C3D1C, 0x2C3790): onto the point G1_BOMB_THROW_REACH along
+// `row` from his hand (the game's: his first row), across at G1_BOMB_THROW_SPEED, up by the game's own solver
+// (0x25BC48: t = the straight distance / speed, up = (dz + fall t^2 / 2) / t; owner 1.2.345: the whole-tick sum used
+// before threw a little lower, 0.13 short), capped as the game caps it (fall x reach / speed / 2). The point is at
+// his hand's height, so it lands past G1_BOMB_THROW_REACH (about 9.3 from the hand on flat ground).
+void vanilla_throw(float v[3], const Pace& p, const float row[3]) {
+    const float dx = row[0] * G1_BOMB_THROW_REACH;
+    const float dy = row[1] * G1_BOMB_THROW_REACH;
+    const float dz = row[2] * G1_BOMB_THROW_REACH;
+    const float across = std::sqrt(dx * dx + dy * dy);
+    const float speed = p.ft * G1_BOMB_THROW_SPEED;
+    const float yaw = across > 1e-4f ? std::atan2(dy, dx) : game::peek<float>(game::hero_at(OMNI_HERO_FACING));
+    v[0] = std::cos(yaw) * speed;
+    v[1] = std::sin(yaw) * speed;
+    const float t = std::sqrt(across * across + dz * dz) / speed;  // ticks to get there
+    v[2] = t > 0.0f ? (dz + p.fall * t * t * 0.5f) / t : 0.0f;
+    const float most = p.fall * (G1_BOMB_THROW_REACH / speed) * 0.5f;
+    if (v[2] > most) {
+        v[2] = most;
+    }
+}
+
+// The game's own unaimed throw with no enemy picked, along his first row (vanilla_throw).
+void plain_throw(float v[3], const Pace& p) {
+    float row[3];
+    for (std::uint32_t i = 0; i < 3; ++i) {
+        row[i] = game::peek<float>(game::hero_at(OMNI_HERO_BASIS + 4u * i));
+    }
+    vanilla_throw(v, p, row);
+}
+
 // The two aims (owner 2026-12-16, docs-archive/BOMB-GLOVE-MODES.md, setting bomb_glove_aim): where the throw goes
 // and the enemy it is thrown at (0: none; height: his aim height). False: no camera view.
-// Floor (1.2.204-1.2.248): the screen's middle within the vanilla radius round Ratchet, dropped to the ground past
-// it (aim_point); an enemy near that point (snap_enemy).
-bool floor_mode(const float from[3], float point[3], game::gaddr& enemy, float& height) {
-    if (!aim_point(from, reach(), point)) {
+// Floor (1.2.204-1.2.248): the screen's middle, but no further across than where the vanilla throw toward it lands
+// (owner 1.2.345): past that, that landing point, and `vanilla` is the throw (`capped`). So aimed to the furthest the
+// throw and its marker are the vanilla throw's, turned to the crosshair's way; a little nearer, a lob onto the
+// point (throw_at) landing on it: no step between the two. Nothing touched (a drop ahead): the vanilla radius, the
+// line dropped to the ground (aim_point). Then an enemy near that point (snap_enemy).
+constexpr float kNoCap = 1.0e6f;
+
+bool floor_mode(game::gaddr bomb, const float from[3], const Pace& p, float point[3], game::gaddr& enemy,
+                float& height, bool& capped, float vanilla[3]) {
+    capped = false;
+    if (!aim_point(from, kNoCap, point)) {
+        return false;
+    }
+    float row[3];
+    for (std::uint32_t i = 0; i < 3; ++i) {
+        row[i] = game::peek<float>(game::hero_at(OMNI_HERO_BASIS + 4u * i));
+    }
+    const float gx = point[0] - from[0], gy = point[1] - from[1];
+    const float gap = std::sqrt(gx * gx + gy * gy);
+    if (gap > 1e-3f) {
+        const float level = std::sqrt(row[0] * row[0] + row[1] * row[1]);
+        row[0] = gx / gap * level;
+        row[1] = gy / gap * level;
+    }
+    vanilla_throw(vanilla, p, row);
+    projectile::Shot land;
+    if (first_touch(bomb, from, vanilla, p.fall, land)) {
+        if (gap >= across(land.point, from)) {
+            capped = true;
+            for (int i = 0; i < 3; ++i) {
+                point[i] = land.point[i];
+            }
+        }
+    } else if (!aim_point(from, reach(), point)) {
         return false;
     }
     enemy = snap_enemy(point, height);
@@ -533,7 +561,10 @@ void aim(game::gaddr bomb) {
     float point[3];
     game::gaddr enemy = 0;
     float height = 0.0f;
-    if (p.speed <= 0.0f || !(s_crosshair ? crosshair_mode(point, enemy, height) : floor_mode(from, point, enemy, height))) {
+    bool capped = false;
+    float vanilla[3] = {0.0f, 0.0f, 0.0f};
+    if (p.speed <= 0.0f || !(s_crosshair ? crosshair_mode(point, enemy, height)
+                                         : floor_mode(bomb, from, p, point, enemy, height, capped, vanilla))) {
         s_target = 0;
         mark_red(0);
         return;  // no camera view: the game's own aim stays
@@ -551,8 +582,19 @@ void aim(game::gaddr bomb) {
 
     // Red on a bomb still in the glove; one thrown this tick while red keeps its red marker (mark_red).
     mark_red(enemy != 0 && bomb != 0 && game::peek<std::uint8_t>(bomb + OMNI_MOBY_STATE) == G1_BOMB_HELD ? bomb : 0);
+    // At its furthest (floor_mode, no enemy) it is the vanilla throw itself toward the crosshair, its marker placed by
+    // the same rule as when not aiming (`unaimed_marker`): aimed to the end and let go, it only turns from the
+    // crosshair's way to his facing (owner 1.2.345; 1.2.343 let the game draw it, which judders: its marker is
+    // worked out in pieces that shift from tick to tick; 1.2.344 threw along his facing, which he keeps standing).
+    const bool vanilla_end = capped && enemy == 0;
     float v[3];
-    throw_at(v, from, point, p);
+    if (vanilla_end) {
+        for (int i = 0; i < 3; ++i) {
+            v[i] = vanilla[i];
+        }
+    } else {
+        throw_at(v, from, point, p);
+    }
     if (bomb != 0) {
         const game::gaddr vars = game::peek<std::uint32_t>(bomb + OMNI_MOBY_DATA);
         if (game::valid(vars)) {
@@ -570,38 +612,12 @@ void aim(game::gaddr bomb) {
     }
 }
 
-// The game's own unaimed throw with no enemy picked (0x2C3D1C, 0x2C3790): onto the point G1_BOMB_THROW_REACH
-// along his first row from his hand, across at G1_BOMB_THROW_SPEED, up enough to come down there (worked out
-// a tick at a time), capped as the game caps it (fall x reach / speed / 2).
-void plain_throw(float v[3], const Pace& p) {
-    float from[3];
-    throw_from(from);
-    float row[3];
-    for (std::uint32_t i = 0; i < 3; ++i) {
-        row[i] = game::peek<float>(game::hero_at(OMNI_HERO_BASIS + 4u * i));
-    }
-    const float dx = row[0] * G1_BOMB_THROW_REACH;
-    const float dy = row[1] * G1_BOMB_THROW_REACH;
-    const float dz = row[2] * G1_BOMB_THROW_REACH;
-    const float across = std::sqrt(dx * dx + dy * dy);
-    const float speed = p.ft * G1_BOMB_THROW_SPEED;
-    const float yaw = across > 1e-4f ? std::atan2(dy, dx) : game::peek<float>(game::hero_at(OMNI_HERO_FACING));
-    v[0] = std::cos(yaw) * speed;
-    v[1] = std::sin(yaw) * speed;
-    const float n = across / speed;  // ticks to get there
-    v[2] = n >= 1.0f ? (dz + p.fall * n * (n - 1.0f) * 0.5f) / n : 0.0f;
-    const float most = p.fall * (G1_BOMB_THROW_REACH / speed) * 0.5f;
-    if (v[2] > most) {
-        v[2] = most;
-    }
-}
-
 // ---- the glove's update (gloves.cpp hooks it and calls these round the game's) ----
 
 game::gaddr s_glove_bomb = 0;   // the bomb the glove held before its update
 game::gaddr s_glove_vars = 0;   // its vars
 
-// The classic follow camera, before the game's update: no lead (the throw reads these this update: its path's
+// The Active Camera (Vanilla), before the game's update: no lead (the throw reads these this update: its path's
 // enemy, worked out in the bomb's update before).
 void follow_camera_before() {
     if (game::valid(s_glove_vars)) {
@@ -610,7 +626,7 @@ void follow_camera_before() {
     }
 }
 
-// The classic follow camera, after it: the game's throw, its enemy pick undone.
+// The Active Camera (Vanilla), after it: the game's throw, its enemy pick undone.
 void follow_camera_after() {
     const game::gaddr picked_at = game::hero_at(OMNI_HERO_GLOVE_TARGET);
     if (game::peek<std::uint32_t>(picked_at) == 0) {
@@ -636,7 +652,7 @@ void follow_camera_after() {
     write_velocity(s_glove_vars, v);
     if (s_trace && !s_said_follow) {
         s_said_follow = true;
-        game::mod().info("bomb glove: the game's enemy pick undone (follow camera)");
+        game::mod().info("bomb glove: the game's enemy pick undone (Active Camera (Vanilla))");
     }
 }
 // ---- the bomb in flight ----
@@ -650,7 +666,7 @@ Bomb* find(game::gaddr o) {
     return nullptr;
 }
 
-// Its first update in flight, thrown in the lock-strafe mode: the mod flies it from here.
+// Its first update in flight, thrown in the passive camera: the mod flies it from here.
 Bomb* start(game::gaddr o, game::gaddr vars, const Pace& p) {
     Bomb* b = nullptr;
     for (Bomb& c : s_bombs) {
@@ -723,8 +739,8 @@ void on_bomb(Original& original, std::uint32_t o) {
     }
     const Pace p = pace();
     if (b == nullptr) {
-        // Only a bomb thrown with the mod's aim (in the lock-strafe mode), before it touched anything.
-        if (!tags::has(tags::Tag::LockStrafe) || game::peek<std::int16_t>(vars + OMNI_BOMB_LANDED) != 0) {
+        // Only a bomb thrown with the mod's aim (while aiming in the passive camera), before it touched anything.
+        if (!tags::has(tags::Tag::Aiming) || game::peek<std::int16_t>(vars + OMNI_BOMB_LANDED) != 0) {
             original(o);
             return;
         }
@@ -794,23 +810,45 @@ void before_glove(std::uint32_t glove) {
     s_glove_vars = s_glove_bomb != 0 ? game::peek<std::uint32_t>(s_glove_bomb + OMNI_MOBY_DATA) : 0;
 }
 
+// The passive camera, not aiming: the game's own throw (its velocity in the held bomb, as the glove's update and the
+// unpick left it), its marker placed by the mod's rule (place_marker), as while aiming. The game's own marker is
+// worked out in pieces short of the curve and shifts as they move, so the two never matched (owner 1.2.344).
+void unaimed_marker() {
+    if (!tags::has(tags::Tag::PassiveCamera) || !game::valid(s_glove_vars)
+        || game::peek<std::uint8_t>(s_glove_bomb + OMNI_MOBY_STATE) != G1_BOMB_HELD) {
+        return;
+    }
+    const Pace p = pace();
+    if (p.ft <= 0.0f) {
+        return;
+    }
+    float from[3];
+    throw_from(from);
+    float v[3];
+    for (std::uint32_t i = 0; i < 3; ++i) {
+        v[i] = game::peek<float>(s_glove_vars + OMNI_BOMB_VELOCITY + 4u * i);
+    }
+    place_marker(s_glove_bomb, OMNI_BOMB_MARKER, from, v, p.fall);
+}
+
 void after_glove(std::uint32_t /*glove*/) {
     if (!s_modified) {
         return;
     }
-    if (!tags::has(tags::Tag::LockStrafe)) {
+    if (!tags::has(tags::Tag::Aiming)) {
         s_said = false;
         s_target = 0;
         mark_red(0);
         s_arc_count = 0;
+        unaimed_marker();
         return;
     }
     s_said_follow = false;
-    aim(s_glove_bomb);  // the aim camera: its own look shown by gloves.cpp (G1_MARK_AIMS_WITH_LOOK)
+    aim(s_glove_bomb);  // the passive camera: its own look shown by gloves.cpp (G1_MARK_AIMS_WITH_LOOK)
     if (s_trace && !s_said) {
         s_said = true;
-        game::mod().info(s_crosshair ? "bomb glove: aims with the aim camera (crosshair)"
-                                     : "bomb glove: aims with the aim camera (floor)");
+        game::mod().info(s_crosshair ? "bomb glove: aims with the passive camera (crosshair)"
+                                     : "bomb glove: aims with the passive camera (floor)");
     }
 }
 

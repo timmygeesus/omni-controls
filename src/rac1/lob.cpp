@@ -70,7 +70,7 @@ Lob land_point(const float from[3], openrac::gaddr target, float height, float r
         return Lob::kEnemy;
     }
     const std::int32_t state = game::peek<std::int32_t>(game::hero_at(OMNI_HERO_STATE));
-    if (tags::has(tags::Tag::LockStrafe) || state == G1_STATE_LOOK || state == G1_STATE_LOOK_RELEASE_WAIT) {
+    if (tags::has(tags::Tag::PassiveCamera) || state == G1_STATE_LOOK || state == G1_STATE_LOOK_RELEASE_WAIT) {
         return lock_cam::crosshair_aim_point(from, reach, out) ? Lob::kPoint : Lob::kStraight;
     }
     float ahead[3];

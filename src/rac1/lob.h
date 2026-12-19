@@ -6,7 +6,7 @@
 // the speed it is fired at, falls by one gravity, and is tilted (projectile::lob_at, the flatter way) to
 // land where land_point says:
 // - the crosshair's enemy, if it has one (where weapons aim on it);
-// - else, in the lock-strafe mode or first person, where the laser from the middle of the screen meets
+// - else, in the passive camera or first person, where the laser from the middle of the screen meets
 //   something (lock_cam::crosshair_aim_point) within the weapon's reach;
 // - else the way Ratchet faces (hero +0x670, as the weapons fire): the first thing on that line within
 //   the reach, or its end.

@@ -9,6 +9,7 @@
 #include <string>
 
 #include "rac1/lock_cam.h"
+#include "rac1/overlay.h"
 
 namespace omni_controls::rac1::debug_view {
 
@@ -209,13 +210,18 @@ bool load(openrac::Mod& mod, bool aim_laser, bool info_panel, bool labels, bool 
     if (!aim_laser && !info_panel && !labels && !shapes) {
         return true;
     }
-    if (!mod.on_overlay(draw)) {
-        mod.warn("The debug views need a newer OpenRAC (on-screen drawing): they stay off.");
-        g_laser = g_panel = g_label = g_spheres = false;
-        lock_cam::set_probe(false);
-        return false;
-    }
+    (void)mod;
+    overlay::add(draw);  // the mod's one overlay callback, taken once every part has loaded (overlay.h)
     return true;
+}
+
+void no_overlay(openrac::Mod& mod) {
+    if (!g_laser && !g_panel && !g_label && !g_spheres) {
+        return;
+    }
+    mod.warn("The debug views need a newer OpenRAC (on-screen drawing): they stay off.");
+    g_laser = g_panel = g_label = g_spheres = false;
+    lock_cam::set_probe(false);
 }
 
 void set_panel(const std::string& text) { g_panel_text = text; }

@@ -28,7 +28,7 @@ float turn_scale(gaddr cam) {
     if (!s_on) {
         return 1.0f;
     }
-    if (tags::has(tags::Tag::LockStrafeCamera) || !tags::has(tags::Tag::Playing) || !valid(cam)
+    if (tags::has(tags::Tag::PassiveCameraShown) || !tags::has(tags::Tag::Playing) || !valid(cam)
         || cam != peek<std::uint32_t>(level_at(disc().follow_cam))
         || peek<int16_t>(cam + OMNI_CAMERA_KIND) != 0) {
         s_recovery = 0.0f;

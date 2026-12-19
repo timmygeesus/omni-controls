@@ -425,7 +425,7 @@ void trace_joints(const Flying& f) {
 
 // "Modified Suck Cannon: fired enemies face the camera's way" (suck_cannon_face_camera, owner 1.2.286): at the
 // fire its turn becomes upright with its front (first row) the way the camera looks, level (the crosshair's
-// view: the lock-strafe view, else OpenRAC's camera), and it keeps that turn the whole flight: no rotation.
+// view: the passive camera's view, else OpenRAC's camera), and it keeps that turn the whole flight: no rotation.
 // Looks only. Off: it keeps the turn the gun gave it (pulled in, the game turns it toward the gun, so it
 // faces Ratchet). The rows are the turn it is drawn with (its angles +0x40 stay 0 for a carried enemy).
 // Earlier: the spin, removed-features/suck_cannon_spin/.
@@ -562,7 +562,7 @@ void trace_drawn(Flying& f, const float hero[3]) {
     }
 }
 
-// The Modified Suck Cannon's arc (owner 1.2.195; 1.2.197: Ratchet's way outside the aim camera; 1.2.199:
+// The Modified Suck Cannon's arc (owner 1.2.195; 1.2.197: Ratchet's way outside the passive camera; 1.2.199:
 // always, the 1.2.195 launcher arc back): every shot keeps the speed it is fired at and falls by
 // G1_SUCK_ARC_GRAVITY; at the fire it is tilted to land where the shared rule says (lob.h, within
 // G1_SUCK_SHOT_REACH; the crosshair's enemy is re-aimed each tick as it moves, keeping its speed). No
@@ -864,7 +864,7 @@ void fire_without_target(Original& original, std::uint32_t gun) {
 // stay out of its 12 degrees. For the gun's update only, the pitch is the one from the gun's joint 0
 // (where the pull's aim starts) to the crosshair's point (lock_cam::crosshair_pitch, within the pull's
 // reach), and +0x22C8 (use the gun's own pitch instead) is 0; both are put back after. The yaw stays the
-// game's. Only in the lock-strafe mode (the aim camera; owner 1.2.190: not the follow camera). First
+// game's. Only in the passive camera (owner 1.2.190: not the Active Camera (Vanilla)). First
 // person (states 1, 0x1E) already uses the camera: left alone.
 struct PullAim {
     bool on = false;
@@ -875,7 +875,7 @@ struct PullAim {
 PullAim aim_pull(std::uint32_t gun) {
     PullAim saved;
     s_pulled_at = false;
-    if (!s_pull_aim || s_hero == 0 || !tags::has(tags::Tag::LockStrafe)) {
+    if (!s_pull_aim || s_hero == 0 || !tags::has(tags::Tag::PassiveCamera)) {
         return saved;
     }
     auto m = s_mod->memory();

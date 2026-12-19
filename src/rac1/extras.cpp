@@ -3,19 +3,14 @@
 // Omni Controls's own parts (extras.h): the no-crouch, throw, landing, double-jump and stick parts.
 //
 // Each tick, after Ratchet's motion update and before the game picks his next state:
-//   * R1/R2 are taken out of the pad's held buttons, so the game never picks the crouch.
-//   * R1 just pressed: an X press is shown to the game for that tick, and the jump it then asks for
+//   * the crouch buttons are taken out of the pad's held buttons, so the game never picks the crouch.
+//   * Stance just pressed: a jump press is shown to the game for that tick, and the jump it then asks for
 //     (enter_move_state) becomes the pack's long or high jump.
-//   * strafe + Square with the wrench ready: the game is shown Ratchet in its look state (L1's first
-//     person) for that tick. Its item code then throws the wrench as it does in first person
-//     (launch_hero_wrench), which starts no state of its own, so he keeps running, strafing or
-//     jumping. In a jump he is also shown standing (control mode 0), the only place its item code
-//     takes the look state's throw. His real state goes back as soon as the game asks for another
-//     state, or after his update. In a swing he is shown in the look state's release (0x1E)
-//     instead, with L1/L2 hidden: after the throw the game's own code there sends him to idle,
-//     which ends the swing.
+//   * Wrench pressed for a throw (the Strafe throw, strafe_throw.h, or the Stance throw,
+//     stance_throw.h), the wrench ready: it lets go at once, the way both share (wrench_throw.h). His
+//     real state goes back as soon as the game asks for another state, or after his update.
 //   * Before the next pad poll, every button change is put back.
-// On magnetic ground with the Magneboots, R1 crouches as before.
+// On magnetic ground with the Magneboots, the crouch button crouches as before.
 //
 // Before his movement (hero_update_movement):
 //   * UYA's stick push (uya_stick);
@@ -36,9 +31,13 @@
 #include "rac1/data/addresses.h"
 #include "rac1/data/memory.h"
 #include "rac1/data/rac1_numbers.h"
+#include "rac1/grapple_quiet.h"
 #include "rac1/lock_cam.h"
 #include "rac1/quick_select.h"
+#include "rac1/stance_throw.h"
+#include "rac1/strafe_throw.h"
 #include "rac1/tags.h"
+#include "rac1/wrench_throw.h"
 #include "rac1/move/pad.h"
 #include "rac1/move/wrench.h"
 #include "rac1/uya.h"
@@ -56,11 +55,9 @@ namespace hp = openrac::rac1;
 constexpr int HELI_PACK = 2, THRUSTER_PACK = 3;
 constexpr int NOTHING = -2;          // no state starts
 constexpr int NO_PACK = -1;          // no pack in hand
-constexpr int THROW_WAIT = 45;       // ticks an strafe + Square waits for the wrench to come out
-constexpr int L2_LATE = 6;           // ticks the strafe's button may come after Square and still throw
+constexpr int THROW_WAIT = 45;       // ticks a throw's Wrench press waits for the wrench to come out
 constexpr int FLIGHT_WAIT = 20;      // ticks a press made while the wrench flies back waits for it
-constexpr int SQUARE_HIDE_POLLS = 16;  // polls of Square hidden from the game while the strafe button is held
-constexpr float THROW_RELEASE_FRAME = 33.0f;  // the crouch throw lets go of the wrench here
+constexpr int SQUARE_HIDE_POLLS = 16;  // polls of Square hidden from the game while a throw's button is held
 constexpr float LAND_SPEED_CUT = 0.4f;  // the game's cut of his ground speed from the 2nd landing tick
 
 // The raw pad report (on_pad): a bit is clear while its button is held.
@@ -137,43 +134,28 @@ bool s_landing_steers = false;  // planar_angle's landing: with any button or mo
 omni_tick s_tick{};
 
 // What the mod changed this tick, to put back.
-std::uint32_t s_real = 0;    // R1/R2 the player holds, read after each poll
-std::uint32_t s_hidden = 0;  // R1/R2 taken out of pad_held
-int s_jump_slot = -1;        // the history slot an X was added to for R1's jump
-int s_square_slot = -1;      // the history slot Square was added to for the throw
-std::uint32_t s_square_bits = 0;
+std::uint32_t s_real = 0;    // the crouch buttons the player holds, read after each poll
+std::uint32_t s_hidden = 0;  // the crouch buttons taken out of pad_held
+int s_jump_slot = -1;        // the history slot a jump press was added to for Stance's jump
 struct Hidden {
     int slot;
     std::uint32_t bits;
 };
 std::vector<Hidden> s_square_hidden;  // Square presses hidden while the strafe button is held
-bool s_r1_jump = false;               // the jump the game asks for this tick is R1's
+bool s_stance_jump = false;               // the jump the game asks for this tick is Stance's
 bool s_entering = false;
-std::uint32_t s_look_hidden = 0;      // L1/L2 hidden for a swing's throw
-
-// The real state while the game is shown the look state.
-struct Fake {
-    bool on = false;
-    int shown = 0, state = 0, timer = 0, mode = 0;
-    std::uint8_t flag = 0, unk = 0;
-};
-Fake s_fake;
 
 // Buttons seen in the raw reports, and when (in ticks).
 int s_now = 0;
 bool s_strafe_held = false, s_strafe_was = false;  // the strafe's button (s_cfg.buttons.strafe), raw
 int s_strafe_down = -1000;
-bool s_r1_was = false, s_r1_pressed = false;
-bool s_r1_held = false;     // R1 held on the pad (raw)
+bool s_stance_was = false, s_stance_pressed = false;
+bool s_stance_held = false;     // Stance held on the pad (raw)
 bool s_raw_triangle = false;              // Triangle held on the pad (raw)
 bool s_raw_stick_ok = false;              // the report has the sticks
 float s_raw_stick[2] = {0.0f, 0.0f};      // its left stick, -1 to 1 (x right, y down)
-int s_r1_down = -1000;      // the tick R1 last went down
-bool s_throw_r1 = false;    // the throw waiting is R1 + Square's (aimed along his facing)
-int s_r1_throw_tick = -1;
-R1Throw s_r1_throw_pose = R1Throw::none;
-bool s_game_throw = false;  // the game's crouch throw plays a standing R1 + Square throw
-bool s_throw_anim_new = false;  // its animation has just been asked for: start it at the release
+int s_stance_down = -1000;      // the tick Stance last went down
+bool s_throw_stance = false;    // the throw waiting is the Stance throw's (else the Strafe throw's)
 bool s_movement_on = false; // the movement parts are on (update_movement's own work)
 bool s_square_was = false;
 int s_square_down = -1000;  // the tick Square last went down
@@ -245,7 +227,7 @@ void say(const std::string& text) {
 
 // ---- The pack jumps ----
 
-// The pack's jump for R1 now, or NO_PACK with no pack in hand. The game's hero_handle_jump_press
+// The pack's jump for Stance now, or NO_PACK with no pack in hand. The game's hero_handle_jump_press
 // gives the long jump only when he is already moving forward (over 0.9 a second) with room ahead
 // (no wall within 2.5, or a sloped wall for the Heli-Pack, a moving object for the Thruster-Pack),
 // so running into a wall or stuck on an edge gave the pack's high jump. Here the left stick pushed
@@ -279,21 +261,9 @@ int pack_jump() {
 
 // ---- Putting back what was changed ----
 
-// Gives Ratchet his real state back after the look state was shown. A state the game has entered
-// since stays.
+// Gives Ratchet his real state back after a throw showed the game another (wrench_throw.h).
 void unfake() {
-    lock_cam::throw_aim_end();
-    if (!s_fake.on) {
-        return;
-    }
-    s_fake.on = false;
-    if (get<int32_t>(hero(OMNI_HERO_STATE)) == s_fake.shown) {
-        put<int32_t>(hero(OMNI_HERO_STATE), s_fake.state);
-        put<int32_t>(hero(OMNI_HERO_STATE_TIMER), s_fake.timer);
-        put<int32_t>(hero(OMNI_HERO_CONTROL_MODE), s_fake.mode);
-    }
-    put<std::uint8_t>(hero(OMNI_HERO_ITEM_FLAG), s_fake.flag);
-    put<std::uint8_t>(hero(OMNI_HERO_UNK20A5), s_fake.unk);
+    wrench_throw::put_back();
 }
 
 // Takes out of the press history what the mod added to it, and puts back what it hid.
@@ -303,44 +273,29 @@ void unpress() {
         put<std::uint32_t>(a, get<std::uint32_t>(a) & ~G1_BUTTON_JUMP);
         s_jump_slot = -1;
     }
-    if (s_square_slot >= 0) {
-        const gaddr a = D->pad + static_cast<std::uint32_t>(s_square_slot);
-        put<std::uint32_t>(a, get<std::uint32_t>(a) & ~s_square_bits);
-        s_square_slot = -1;
-    }
+    wrench_throw::take_press();
     for (auto it = s_square_hidden.rbegin(); it != s_square_hidden.rend(); ++it) {
         const gaddr a = D->pad + static_cast<std::uint32_t>(it->slot);
         put<std::uint32_t>(a, get<std::uint32_t>(a) | it->bits);
     }
     s_square_hidden.clear();
-    s_r1_jump = false;
+    s_stance_jump = false;
 }
 
-// Puts the hidden R1/R2 (and a swing throw's L1/L2) back, in pad_held and its last copy.
+// Puts the hidden crouch buttons (and a swing throw's look buttons) back, in pad_held and its last copy.
 void unhide() {
-    const std::uint32_t bits = s_hidden | s_look_hidden;
+    const std::uint32_t bits = s_hidden | wrench_throw::take_hidden_look();
     if (bits == 0) {
         return;
     }
     put<std::uint32_t>(pad(OMNI_PAD_HELD), get<std::uint32_t>(pad(OMNI_PAD_HELD)) | bits);
     put<std::uint32_t>(pad(OMNI_PAD_PREV_HELD), get<std::uint32_t>(pad(OMNI_PAD_PREV_HELD)) | bits);
     s_hidden = 0;
-    s_look_hidden = 0;
 }
 
-// ---- The throw ----
-
-// Whether the wrench is coming out (Square with a gun out): an strafe + Square waits for it.
-bool wrench_coming() {
-    return !omni_wrench_in_hand(get<int32_t>(hero(OMNI_HERO_ITEM_ID)), get<int32_t>(hero(OMNI_HERO_ITEM_STATE)),
-                                get<std::uint32_t>(hero(OMNI_HERO_ITEM_MOBY)));
-}
-
-// Whether the wrench is out of his hand, flying back.
-bool wrench_flying() {
-    const std::uint32_t moby = get<std::uint32_t>(hero(OMNI_HERO_ITEM_MOBY));
-    return !wrench_coming() && moby != 0 && get<std::uint8_t>(moby + OMNI_MOBY_STATE) != 0;
-}
+// ---- The throws ----
+// The Strafe throw (strafe_throw.h) and the Stance throw (stance_throw.h) each have their own file;
+// what they share is wrench_throw.h. Here: the pad they read, which one a Wrench press is, and when.
 
 // Hides Square from the newest polls of the press history, so the game's own swing, hyper-strike
 // and Square buffers don't take it while the strafe button is held. Only Square: the item in hand's own button
@@ -359,18 +314,35 @@ void hide_square() {
     }
 }
 
-// Whether an strafe + Square throw is waiting.
-// strafe + Square (quick_throw) or R1 + Square (r1_combo), Square newly pressed and not yet used.
+// Whether the way to play asks for a block now (modes.h): always, or while the strafe's button is held
+// (the raw report: this file reads it before the game's pad poll).
+bool block_asked(modes::OnWhen when) { return modes::asked(when, s_strafe_held); }
+
+// The pad's presses, for the throws' "when it fires".
+wrench_throw::Presses presses() {
+    wrench_throw::Presses p;
+    p.now = s_now;
+    p.square_down = s_square_down;
+    p.strafe_held = s_strafe_held;
+    p.strafe_down = s_strafe_down;
+    p.stance_held = s_stance_held;
+    p.stance_down = s_stance_down;
+    return p;
+}
+
+// Whether a throw is waiting: Square newly pressed and not yet used, for the Strafe throw (first) or
+// the Stance throw (s_throw_stance says which).
 bool throw_waiting() {
     if (s_square_down == s_square_used || s_now - s_square_down > THROW_WAIT) {
         return false;
     }
-    if (s_cfg.quick_throw && s_strafe_held && s_strafe_down <= s_square_down + L2_LATE) {
-        s_throw_r1 = false;
+    const wrench_throw::Presses p = presses();
+    if (strafe_throw::asked(p)) {
+        s_throw_stance = false;
         return true;
     }
-    if (s_cfg.r1_combo && s_r1_held && s_r1_down <= s_square_down + L2_LATE) {
-        s_throw_r1 = true;
+    if (stance_throw::asked(p)) {
+        s_throw_stance = true;
         return true;
     }
     return false;
@@ -389,9 +361,10 @@ bool wrench_ready(int mode, int st) {
 
 // ---- The smooth strafe landing ----
 
-// Whether he is on a jump's landing ticks while strafing, on normal ground and on foot.
+// Whether he is on a jump's landing ticks while strafing (the movement block asked for), on normal
+// ground and on foot.
 bool strafe_landing() {
-    return s_strafe_held && landing_jump(get<int32_t>(hero(OMNI_HERO_STATE)))
+    return block_asked(s_cfg.modes.movement) && landing_jump(get<int32_t>(hero(OMNI_HERO_STATE)))
            && get<int32_t>(hero(OMNI_HERO_RAIL_LAND)) != 0 && get<std::uint32_t>(hero(OMNI_HERO_MOBY)) != 0
            && get<std::uint8_t>(hero(OMNI_HERO_VEHICLE_MODE)) == 0 && get<int16_t>(hero(OMNI_HERO_UNK308)) != 1
            && get<std::uint8_t>(hero(OMNI_HERO_GRAVITY_MODE)) == 0;
@@ -524,7 +497,7 @@ void trace_landing() {
             char line[320];
             std::snprintf(
                 line, sizeof line,
-                "land t%02d state %#x prev %#x rail %d L2 %d | ground %.2f flat %.2f target %.2f | "
+                "land t%02d state %#x prev %#x rail %d strafe %d | ground %.2f flat %.2f target %.2f | "
                 "move %4.0f face %4.0f stick %4.0f (%.2f) | fixed %d boost %.2f",
                 s_land_tick, st, get<int32_t>(hero(OMNI_HERO_PREV_STATE)), rail, s_strafe_held ? 1 : 0,
                 get<float>(hero(OMNI_HERO_GROUND_SPEED)) / ft, get<float>(hero(OMNI_HERO_FLAT_SPEED)) / ft,
@@ -639,33 +612,12 @@ void update_movement(Original original) {
         }
     }
 
-    // The game's crouch throw for a standing R1 + Square (see after_motion_input): the wrench is
-    // already out, so the throw's own launch, at animation frame 33, must not throw it again. The
-    // crouch throw's movement launches it on the tick the frame passes 33 (frame > 33 and
-    // frame - 33 <= this tick's frame step, hero +0xAAC). On that tick alone the step is shown as
-    // none to the movement code, and put back after.
-    bool step_hidden = false;
-    float step = 0.0f;
-    if (s_game_throw) {
-        if (st != G1_STATE_CROUCH_SWING) {
-            s_game_throw = st == G1_STATE_CROUCH || st == G1_STATE_IDLE;  // (until the game enters it)
-            s_game_throw = s_game_throw && s_now - s_r1_throw_tick <= 2;
-        } else {
-            const float frame = get<float>(hero(OMNI_HERO_ANIM_FRAME));
-            step = get<float>(hero(OMNI_HERO_ANIM_STEP));
-            if (frame > THROW_RELEASE_FRAME && frame - THROW_RELEASE_FRAME <= step) {
-                put<float>(hero(OMNI_HERO_ANIM_STEP), -1.0f);
-                step_hidden = true;
-                say("R1 + Square: the crouch throw's own release skipped (the wrench is out)");
-            }
-        }
-    }
+    // The game's crouch throw playing a standing Stance throw: its own release skipped (stance_throw.h).
+    stance_throw::before_movement(st);
 
     original();
     s_air_steer_on = false;
-    if (step_hidden && get<float>(hero(OMNI_HERO_ANIM_STEP)) == -1.0f) {
-        put<float>(hero(OMNI_HERO_ANIM_STEP), step);
-    }
+    stance_throw::after_movement();
 
     if (s_push_pending && get<int32_t>(hero(OMNI_HERO_STATE)) == G1_STATE_DOUBLE_JUMP) {
         const float extra = uya_double_jump_extra(s_push_vz, s_push_d, &s_tick);
@@ -826,7 +778,7 @@ void fire_jump_restore() {
 
 namespace {
 
-// The game's state changes: R1's jump becomes the pack's, and R1 never crouches.
+// The game's state changes: Stance's jump becomes the pack's, and Stance never crouches.
 template <class Original>
 int32_t enter_move_state(Original original, int32_t asked, int32_t force) {
     if (s_entering) {
@@ -835,6 +787,11 @@ int32_t enter_move_state(Original original, int32_t asked, int32_t force) {
 
     // While shown the look state, the game is given his real state first.
     unfake();
+
+    // The grapple's fire state refused: the rope still starts (grapple_quiet.h).
+    if (asked == G1_STATE_GRAPPLE_FIRED && grapple_quiet::refuse()) {
+        return 0;
+    }
 
     // Double jump while firing: in a jump, rac1 takes X for the double jump only with no item
     // animation running (hero_item_input_and_hud.c: item_anim_active == 0); holding fire (the
@@ -849,7 +806,7 @@ int32_t enter_move_state(Original original, int32_t asked, int32_t force) {
         return r;
     }
 
-    // R1 never crouches.
+    // Stance never crouches.
     if (asked == G1_STATE_CROUCH && s_hidden != 0) {
         return 0;
     }
@@ -882,15 +839,15 @@ int32_t enter_move_state(Original original, int32_t asked, int32_t force) {
         return 0;
     }
 
-    // The jump R1 asked for is the pack's.
-    if (s_r1_jump && (asked == G1_STATE_JUMP || asked == G1_STATE_RUN_JUMP)) {
-        s_r1_jump = false;
+    // The jump Stance asked for is the pack's.
+    if (s_stance_jump && (asked == G1_STATE_JUMP || asked == G1_STATE_RUN_JUMP)) {
+        s_stance_jump = false;
         const int to = pack_jump();
         if (to == NO_PACK) {
             return original(asked, force);
         }
         char line[64];
-        std::snprintf(line, sizeof line, "R1: state %#x for %#x", to, asked);
+        std::snprintf(line, sizeof line, "Stance: state %#x for %#x", to, asked);
         say(line);
         if (to == NOTHING) {
             return 0;
@@ -913,25 +870,23 @@ bool load(openrac::Mod& mod, const Config& config) {
     s_cfg = config;
     // The tags this file owns (tags.h).
     tags::provide(tags::Tag::InQuickSelect, quick_select_busy);
-    tags::provide(tags::Tag::R1Moves, r1_moves);
+    tags::provide(tags::Tag::StanceMoves, stance_moves);
 
     // Every piece of state is reset, since the load test loads the mod several times.
-    s_real = s_hidden = s_look_hidden = 0;
-    s_jump_slot = s_square_slot = -1;
-    s_square_bits = 0;
+    s_real = s_hidden = 0;
+    s_jump_slot = -1;
     s_square_hidden.clear();
-    s_r1_jump = s_entering = false;
-    s_fake = Fake{};
+    s_stance_jump = s_entering = false;
     s_now = 0;
-    s_strafe_held = s_strafe_was = s_r1_was = s_r1_pressed = s_square_was = false;
-    s_r1_held = s_throw_r1 = false;
-    s_r1_throw_tick = -1;
-    s_r1_throw_pose = R1Throw::none;
-    s_game_throw = false;
-    s_throw_anim_new = false;
+    s_strafe_held = s_strafe_was = s_stance_was = s_stance_pressed = s_square_was = false;
+    s_stance_held = s_throw_stance = false;
+    // The two throws and what they share (their own files).
+    wrench_throw::reset();
+    strafe_throw::load(s_cfg.quick_throw, s_cfg.modes.aiming);
+    stance_throw::load(s_cfg.stance_combo, s_cfg.catch_speed, s_cfg.trace);
     s_raw_triangle = s_raw_stick_ok = s_qs_own = false;
     s_qs_stick[0] = s_qs_stick[1] = s_qs_stick[2] = 0.0f;
-    s_r1_down = -1000;
+    s_stance_down = -1000;
     s_strafe_down = s_square_down = s_square_used = -1000;
     s_jump_air_speed = 0.0f;
     s_last_state = -1;
@@ -941,7 +896,7 @@ bool load(openrac::Mod& mod, const Config& config) {
     s_land_boost = 0.0f;
     s_trace_ticks = s_land_tick = 0;
 
-    const bool buttons = s_cfg.no_crouch || s_cfg.quick_throw || s_cfg.r1_combo;
+    const bool buttons = s_cfg.stance_pack_jump || s_cfg.quick_throw || s_cfg.stance_combo;
     const bool movement = s_cfg.keep_momentum || s_cfg.uya_jumps
                           || s_cfg.uya_slam || s_cfg.uya_stick || s_cfg.uya_air_steer;
     // Every part counts, so each setting works with all the others off.
@@ -953,28 +908,28 @@ bool load(openrac::Mod& mod, const Config& config) {
     }
     s_tick = omni_tick_ntsc();
 
-    // The raw reports of the first pad: the strafe's button held, and R1 and Square just pressed.
+    // The raw reports of the first pad: the strafe's button held, and Stance and Wrench just pressed.
     mod.on_pad([](int port, std::uint8_t* report, int size) {
         if (port != 0 || size < 2) {
             return;
         }
         const unsigned word = static_cast<unsigned>(report[0]) | (static_cast<unsigned>(report[1]) << 8);
         s_strafe_held = omni_pad_raw_held(word, s_cfg.buttons.strafe) != 0;
-        const bool r1 = omni_pad_raw_held(word, s_cfg.buttons.r1_action) != 0;
+        const bool stance = omni_pad_raw_held(word, s_cfg.buttons.stance) != 0;
         const bool square = omni_pad_raw_held(word, G1_BUTTON_WRENCH) != 0;
         if (s_strafe_held && !s_strafe_was) {
             s_strafe_down = s_now;
         }
-        if (r1 && !s_r1_was) {
-            s_r1_pressed = true;
-            s_r1_down = s_now;
+        if (stance && !s_stance_was) {
+            s_stance_pressed = true;
+            s_stance_down = s_now;
         }
-        s_r1_held = r1;
+        s_stance_held = stance;
         if (square && !s_square_was) {
             s_square_down = s_now;
         }
         s_strafe_was = s_strafe_held;
-        s_r1_was = r1;
+        s_stance_was = stance;
         s_square_was = square;
         // Triangle and the left stick (bytes 4 and 5, 128 = centre), for the Quick Select's close.
         s_raw_triangle = omni_pad_raw_held(word, G1_BUTTON_QUICK_SELECT) != 0;
@@ -1001,7 +956,7 @@ bool load(openrac::Mod& mod, const Config& config) {
             fire_jump_restore();
         });
     }
-    if (buttons || s_cfg.fire_double_jump) {
+    if (buttons || s_cfg.fire_double_jump || s_cfg.grapple_quiet) {
         mod.hook<hp::Hero_EnterMoveState>([](auto original, int32_t asked, int32_t force) {
             return enter_move_state(original, asked, force);
         });
@@ -1018,7 +973,7 @@ bool load(openrac::Mod& mod, const Config& config) {
     }
 
     s_movement_on = movement || s_cfg.qs_keep_moving;  // (the Quick Select's held stick)
-    if (s_movement_on || s_cfg.r1_combo) {  // (r1_combo: the standing R1 + Square's crouch throw)
+    if (s_movement_on || s_cfg.stance_combo) {  // (stance_combo: the standing Stance + Wrench's crouch throw)
         mod.hook<hp::Hero_UpdateMovement>([](auto original) { update_movement(original); });
     }
     if (movement) {
@@ -1073,8 +1028,10 @@ void after_motion_input() {
     unhide();
 
     ++s_now;
-    const bool pressed = s_r1_pressed;
-    s_r1_pressed = false;
+    stance_throw::new_tick(s_now);
+    strafe_throw::new_tick(s_now);
+    const bool pressed = s_stance_pressed;
+    s_stance_pressed = false;
 
     if (quick_select_busy() || get<std::uint32_t>(hero(OMNI_HERO_MOBY)) == 0
         || get<std::uint8_t>(hero(OMNI_HERO_VEHICLE_MODE)) != 0) {
@@ -1089,8 +1046,8 @@ void after_motion_input() {
         return;
     }
 
-    // R1 and R2 never crouch (but on magnetic ground with the Magneboots).
-    if ((s_cfg.no_crouch || s_cfg.r1_combo) && !magnet && foot_mode(mode)) {
+    // The crouch buttons never crouch (but on magnetic ground with the Magneboots).
+    if ((s_cfg.stance_pack_jump || s_cfg.stance_combo) && !magnet && foot_mode(mode)) {
         const std::uint32_t held = get<std::uint32_t>(pad(OMNI_PAD_HELD));
         const std::uint32_t bits = held & s_real;
         if (bits != 0) {
@@ -1099,152 +1056,74 @@ void after_motion_input() {
         }
     }
 
-    if (s_cfg.quick_throw || s_cfg.r1_combo) {
-        // While the strafe button (or, with r1_combo, the R1 action's) is held, Square is the throw's alone: the game doesn't
-        // see it.
-        if (((s_cfg.quick_throw && s_strafe_held) || (s_cfg.r1_combo && s_r1_held)) && !magnet) {
+    if (strafe_throw::on() || stance_throw::on()) {
+        // While a throw's button is held (the strafe's while aiming, or Stance), Square is the throw's
+        // alone: the game doesn't see it.
+        if ((strafe_throw::owns_square(s_strafe_held) || stance_throw::owns_square(s_stance_held)) && !magnet) {
             hide_square();
         }
 
-        // The tick after a standing R1 + Square threw the wrench: the game is shown him crouching
-        // (state 4, its timer at 0) with Square just pressed. Its crouch then asks for its own
-        // crouch throw (state 0x15: Square within 15 polls with the wrench as his item), which
-        // plays the throw animation from where he stands, loops it while the wrench flies, catches
-        // it, and lets him run off when the stick is pushed, all as in the original game. The
-        // crouch throw's own release is skipped (update_movement): the wrench is already out.
-        // A throw made while the last crouch throw was still ending (the wrench back in hand) is
-        // handed over the same way: the game starts its crouch throw afresh.
-        const bool hand_over = s_cfg.r1_combo && s_r1_throw_tick == s_now - 1 && s_r1_throw_pose == R1Throw::standing;
-        if (hand_over && !magnet && ((st == G1_STATE_IDLE && mode == G1_MODE_IDLE) || st == G1_STATE_CROUCH_SWING)
-            && get<int32_t>(hero(OMNI_HERO_ITEM_ID)) == G1_ITEM_WRENCH && wrench_flying()) {
-            s_fake.on = true;
-            s_fake.shown = G1_STATE_CROUCH;
-            s_fake.state = st;
-            s_fake.timer = get<int32_t>(hero(OMNI_HERO_STATE_TIMER));
-            s_fake.mode = mode;
-            s_fake.flag = get<std::uint8_t>(hero(OMNI_HERO_ITEM_FLAG));
-            s_fake.unk = get<std::uint8_t>(hero(OMNI_HERO_UNK20A5));
-            put<int32_t>(hero(OMNI_HERO_STATE), G1_STATE_CROUCH);
-            put<int32_t>(hero(OMNI_HERO_CONTROL_MODE), G1_MODE_CROUCH);
-            put<int32_t>(hero(OMNI_HERO_STATE_TIMER), 0);  // (not long enough crouched to stand up)
-            s_square_bits = G1_BUTTON_WRENCH;
-            s_square_slot = newest_slot();
-            const gaddr a = D->pad + static_cast<std::uint32_t>(s_square_slot);
-            put<std::uint32_t>(a, get<std::uint32_t>(a) | G1_BUTTON_WRENCH);
-            s_game_throw = true;
-            s_throw_anim_new = true;
-            say("R1 + Square: the game's crouch throw plays it");
+        // The tick after a standing Stance throw: the game's crouch throw plays it (stance_throw.h).
+        if (stance_throw::hand_over(st, mode, magnet)) {
             return;
         }
-        if (hand_over) {
-            char line[96];
-            std::snprintf(line, sizeof line, "R1 + Square: the game's crouch throw couldn't start (state 0x%x, mode 0x%x)",
-                          static_cast<unsigned>(st), static_cast<unsigned>(mode));
-            say(line);
-        }
 
-        // strafe + Square: the wrench thrown as in first person, once it is out and ready.
+        // A throw waiting: the wrench lets go now (wrench_throw.h), once it is out and ready, aimed by
+        // the throw's own rule.
         if (throw_waiting() && !magnet && wrench_ready(mode, st)) {
             s_square_used = s_square_down;
-            // Standing still, or still in the last crouch throw's end without moving: the game's
-            // crouch throw plays it (above, next tick).
-            const bool still = get<float>(hero(OMNI_HERO_STICK)) < 0.17f && get<float>(hero(OMNI_HERO_FLAT_SPEED)) < 0.5f * s_tick.ft;
-            const bool rethrow = s_throw_r1 && s_cfg.r1_combo && st == G1_STATE_CROUCH_SWING && still;
-            if (s_throw_r1) {
-                s_r1_throw_tick = s_now;
-                s_r1_throw_pose = standing_for_wrench_swing() || rethrow ? R1Throw::standing
-                                  : mode == G1_MODE_RUN                     ? R1Throw::moving
-                                                                      : R1Throw::none;
+            const bool stance = s_throw_stance;
+            // A Stance throw still in the last crouch throw's end, not moving: the game's crouch throw
+            // plays it afresh (hand_over, next tick).
+            const bool rethrow = stance && stance_throw::rethrow(st, s_tick.ft);
+            if (stance) {
+                stance_throw::thrown(rethrow, s_tick.ft);
+            } else {
+                strafe_throw::thrown();
             }
             const bool swing = swing_state(st) && !rethrow;
-            if (rethrow) {
-                put<int32_t>(hero(OMNI_HERO_CONTROL_MODE), G1_MODE_IDLE);  // (the look state's throw, on his feet)
-            }
-            const int shown = swing ? G1_STATE_LOOK_RELEASE_WAIT : G1_STATE_LOOK;
-            s_fake.on = true;
-            s_fake.shown = shown;
-            s_fake.state = st;
-            s_fake.timer = get<int32_t>(hero(OMNI_HERO_STATE_TIMER));
-            s_fake.mode = mode;
-            s_fake.flag = get<std::uint8_t>(hero(OMNI_HERO_ITEM_FLAG));
-            s_fake.unk = get<std::uint8_t>(hero(OMNI_HERO_UNK20A5));
-            // In a jump or a swing he is shown standing too: the look state's throw is taken only
-            // there.
-            if (air_throw || swing) {
-                put<int32_t>(hero(OMNI_HERO_CONTROL_MODE), G1_MODE_IDLE);
-            }
-            put<int32_t>(hero(OMNI_HERO_STATE), shown);
-            // In a swing, with L1/L2 hidden, the look release sends him to idle after the throw.
-            if (swing) {
-                const std::uint32_t held = get<std::uint32_t>(pad(OMNI_PAD_HELD));
-                s_look_hidden = held & G1_BUTTONS_LOOK;
-                put<std::uint32_t>(pad(OMNI_PAD_HELD), held & ~s_look_hidden);
-            }
-            put<int32_t>(hero(OMNI_HERO_STATE_TIMER), 1000);  // past the look state's 20 ticks
-            put<std::uint8_t>(hero(OMNI_HERO_ITEM_FLAG), 1);  // so the look state sets no animation
-            put<std::uint8_t>(hero(OMNI_HERO_UNK20A5), 0);
-            // The game takes Square within 7 polls: shown in the newest, in case it waited longer.
-            s_square_bits = get<std::uint32_t>(hero(OMNI_HERO_ITEM_MASK));
-            if (s_square_bits == 0) {
-                s_square_bits = G1_BUTTON_WRENCH;
-            }
-            s_square_slot = newest_slot();
-            const gaddr a = D->pad + static_cast<std::uint32_t>(s_square_slot);
-            put<std::uint32_t>(a, get<std::uint32_t>(a) | s_square_bits);
-            if (s_throw_r1) {
-                lock_cam::throw_aim_facing();  // R1 + Square: straight ahead, where he faces
+            wrench_throw::launch(air_throw || swing || rethrow, swing);
+            if (stance) {
+                stance_throw::aim();
             } else {
-                lock_cam::throw_aim_begin();  // at the crosshair, under the lock-strafe camera
+                strafe_throw::aim();
             }
-            say(std::string(s_throw_r1 ? "R1 + Square: wrench thrown" : "L2 + Square: wrench thrown")
+            say(std::string(stance ? stance_throw::kName : strafe_throw::kName) + ": wrench thrown"
                 + (air_throw ? " in the air" : swing ? ", swing cut short" : ""));
             return;
         }
 
-        // The game's crouch throw, the stick pushed: the game is shown him standing for this tick,
-        // so its own start from standing runs him off at once (the crouch throw would first take
-        // two ticks to end, then stand him up for one).
-        if (s_game_throw && st == G1_STATE_CROUCH_SWING && !magnet && get<float>(hero(OMNI_HERO_STICK)) >= 0.17f) {
-            s_fake.on = true;
-            s_fake.shown = G1_STATE_IDLE;
-            s_fake.state = st;
-            s_fake.timer = get<int32_t>(hero(OMNI_HERO_STATE_TIMER));
-            s_fake.mode = mode;
-            s_fake.flag = get<std::uint8_t>(hero(OMNI_HERO_ITEM_FLAG));
-            s_fake.unk = get<std::uint8_t>(hero(OMNI_HERO_UNK20A5));
-            put<int32_t>(hero(OMNI_HERO_STATE), G1_STATE_IDLE);
-            put<int32_t>(hero(OMNI_HERO_CONTROL_MODE), G1_MODE_IDLE);
-            say("R1 + Square: stick pushed, the crouch throw hands over to his run");
-        }
+        // The game's crouch throw, the stick pushed: he runs off at once (stance_throw.h).
+        stance_throw::gives_way(st, magnet);
 
         // A press that can't throw now is dropped, unless the wrench is coming out, or flying back
         // and the press is recent: no surprise throw later on.
-        if (throw_waiting() && !wrench_coming()
-            && !(wrench_flying() && s_now - s_square_down <= FLIGHT_WAIT)) {
+        if (throw_waiting() && !wrench_throw::coming()
+            && !(wrench_throw::flying() && s_now - s_square_down <= FLIGHT_WAIT)) {
             s_square_used = s_square_down;
         }
     }
 
-    // r1_combo: with R1 held, the jump X asks for on the ground is the pack's (R1 alone does
-    // nothing: it takes over from no_crouch's R1-alone jump).
-    if (s_cfg.r1_combo) {
-        if (r1_moves() && !magnet
+    // stance_combo: with Stance held, the jump X asks for on the ground is the pack's (Stance alone does
+    // nothing: it takes over from stance_pack_jump's Stance-alone jump).
+    if (s_cfg.stance_combo) {
+        if (stance_moves() && !magnet
             && (mode == G1_MODE_IDLE || mode == G1_MODE_RUN || mode == G1_MODE_LAND || mode == G1_MODE_ATTACK)
             && pack_jump() != NO_PACK) {
-            s_r1_jump = true;
+            s_stance_jump = true;
         }
         return;
     }
 
-    // R1 pressed on the ground with a pack: X is shown to the game, and its jump becomes the pack's.
-    // (r1_moves()'s backpedal test on the press itself: a quick tap may be let go already.)
-    if (s_cfg.no_crouch && pressed && !tags::has(tags::Tag::Backpedalling) && !magnet
+    // Stance pressed on the ground with a pack: X is shown to the game, and its jump becomes the pack's.
+    // (stance_moves()'s backpedal test on the press itself: a quick tap may be let go already.)
+    if (s_cfg.stance_pack_jump && pressed && !tags::has(tags::Tag::Backpedalling) && !magnet
         && (mode == G1_MODE_IDLE || mode == G1_MODE_RUN || mode == G1_MODE_LAND || mode == G1_MODE_ATTACK)) {
         if (pack_jump() != NO_PACK) {
             s_jump_slot = newest_slot();
             const gaddr a = D->pad + static_cast<std::uint32_t>(s_jump_slot);
             put<std::uint32_t>(a, get<std::uint32_t>(a) | G1_BUTTON_JUMP);
-            s_r1_jump = true;
+            s_stance_jump = true;
         }
     }
 }
@@ -1267,116 +1146,21 @@ float planar_angle(float angle) {
     return get<float>(hero(OMNI_HERO_MOVE_YAW));
 }
 
-bool r1_moves() {
-    return s_r1_held && !tags::has(tags::Tag::Backpedalling);
+bool stance_moves() {
+    return s_stance_held && !tags::has(tags::Tag::Backpedalling);
 }
 
-bool r1_held() {
-    return s_r1_held;
+bool stance_held() {
+    return s_stance_held;
 }
 
-namespace {
-// Sound cues of the crouch throw hidden for one animation advance (the word and where it was).
-struct HiddenCue {
-    gaddr at;
-    std::uint32_t word;
-};
-std::vector<HiddenCue> s_cues_hidden;
-constexpr int THROW_SEQ = G1_THROW_SEQ;              // the crouch throw's animation
-constexpr int THROW_LOOP_KEY = G1_THROW_LOOP_FIRST;   // its waiting loop (while the wrench flies) starts here
-constexpr int THROW_CATCH_KEY = G1_THROW_CATCH_KEY;   // its catch starts here
-bool s_speed_changed = false;          // the animation speed was changed for this advance
-float s_speed = 1.0f;                  // ...and what it was
-float s_speed_factor = 1.0f;           // ...and the factor it was changed by
-}  // namespace
-
-// The game's crouch throw for a standing R1 + Square: its animation's own throw sound (a sound
-// cue of sequence 0x1A before the catch) would sound a second time, the wrench having gone with
-// its own sound. Each animation advance of that throw, the cues before the catch are moved out of
-// reach (a cue sounds when the animation passes its place, the word's high 16 bits, in 16ths of a
-// key) and put back after. The catch's cues stay.
-//
-// Its start, too: the game starts the crouch throw at its first key with a 10-tick blend, a
-// wind-up of about 15 ticks before the arm swings through. The wrench has gone at once, so it
-// blends in over 3 ticks, as the game does when one crouch throw follows another, and plays its
-// whole wind-up and throw, up to the waiting loop, THROW_WINDUP_SPEED times as fast (extras.h; the
-// speed changed around this advance only). Nothing of it is skipped.
+// Around his animation advance: the Stance throw's crouch throw (stance_throw.h), with this file's time units.
 void anim_before() {
-    s_cues_hidden.clear();
-    s_speed_changed = false;
-    const bool fresh = s_throw_anim_new;
-    s_throw_anim_new = false;
-    if (!s_any || !s_game_throw || get<int32_t>(hero(OMNI_HERO_STATE)) != G1_STATE_CROUCH_SWING) {
-        return;
-    }
-    const gaddr moby = get<std::uint32_t>(hero(OMNI_HERO_MOBY));
-    const int now_seq = moby != 0 ? get<std::uint8_t>(moby + OMNI_MOBY_SEQ) : -1;
-    const bool blending_in = now_seq == 0xFF && get<std::uint8_t>(moby + OMNI_MOBY_PREV_SEQ) == THROW_SEQ;
-    if (now_seq != THROW_SEQ && !blending_in) {
-        return;
-    }
-    const gaddr cls = get<std::uint32_t>(moby + OMNI_MOBY_CLASS);
-    const gaddr seq = cls != 0 ? get<std::uint32_t>(cls + OMNI_CLASS_SEQS + 4 * THROW_SEQ) : 0;
-    if (seq == 0) {
-        return;
-    }
-    const int keys = get<std::uint8_t>(seq + OMNI_SEQ_FRAME_COUNT);
-    const int cues = get<std::uint8_t>(seq + OMNI_SEQ_TRIGGER_COUNT);
-    const gaddr list = seq + OMNI_SEQ_FRAMES + 4 * static_cast<std::uint32_t>(keys);
-    int release = -1;  // the throw sound's place, in 16ths of a key
-    for (int i = 0; i < cues; ++i) {
-        const gaddr at = list + 4 * static_cast<std::uint32_t>(i);
-        const std::uint32_t word = get<std::uint32_t>(at);
-        const int place = static_cast<int32_t>(word) >> 16;
-        if (place < THROW_CATCH_KEY * 16) {
-            release = release < 0 ? place : std::min(release, place);
-            s_cues_hidden.push_back({at, word});
-            put<std::uint32_t>(at, (word & 0xFFFFu) | 0x7FFF0000u);
-        }
-    }
-    if (now_seq == THROW_SEQ) {
-        // The wind-up and throw, up to the waiting loop (fast, see above), and the catch ("R1 +
-        // Square: catch speed"), each by its own factor; the waiting loop at the clip's own speed.
-        const float at = static_cast<float>(get<std::uint8_t>(moby + OMNI_MOBY_FRAME)) + get<float>(moby + OMNI_MOBY_ANIM_TIME);
-        const float factor = at < static_cast<float>(THROW_LOOP_KEY)     ? THROW_WINDUP_SPEED
-                             : at >= static_cast<float>(THROW_CATCH_KEY) ? s_cfg.catch_speed
-                                                                         : 1.0f;
-        if (factor != 1.0f) {
-            s_speed = get<float>(hero(OMNI_HERO_ANIM_SPEED));
-            s_speed_factor = factor;
-            s_speed_changed = true;
-            put<float>(hero(OMNI_HERO_ANIM_SPEED), s_speed * factor);
-        }
-    }
-    if (fresh && blending_in && get<float>(moby + OMNI_MOBY_ANIM_TIME) == 0.0f) {
-        const int start = get<std::uint8_t>(moby + OMNI_MOBY_NEXT);
-        const float rate = std::fmin(1.0f, std::fmax(get<float>(hero(OMNI_HERO_ANIM_RATE)), std::fmax(s_tick.fs, 0.5f) / 3.0f));
-        put<float>(hero(OMNI_HERO_ANIM_RATE), rate);
-        char line[96];
-        std::snprintf(line, sizeof line, "R1 + Square: the crouch throw starts at key %d (release %d/16), blend %.2f",
-                      start, release, static_cast<double>(rate));
-        say(line);
-    }
+    stance_throw::anim_before(s_any, s_tick);
 }
 
 void anim_after() {
-    if (s_speed_changed && get<float>(hero(OMNI_HERO_ANIM_SPEED)) == s_speed * s_speed_factor) {
-        put<float>(hero(OMNI_HERO_ANIM_SPEED), s_speed);
-    }
-    s_speed_changed = false;
-    for (const HiddenCue& c : s_cues_hidden) {
-        put<std::uint32_t>(c.at, c.word);
-    }
-    s_cues_hidden.clear();
-}
-
-bool standing_for_wrench_swing() {
-    return get<int32_t>(hero(OMNI_HERO_CONTROL_MODE)) == G1_MODE_IDLE && get<float>(hero(OMNI_HERO_STICK)) < 0.17f
-           && get<float>(hero(OMNI_HERO_FLAT_SPEED)) < 0.5f * s_tick.ft;
-}
-
-R1Throw r1_throw_this_tick() {
-    return s_r1_throw_tick == s_now ? s_r1_throw_pose : R1Throw::none;
+    stance_throw::anim_after();
 }
 
 std::string describe() {
@@ -1393,9 +1177,9 @@ std::string describe() {
     add(s_cfg.uya_jumps, s_cfg.uya_jumps_need_heli ? "UYA jumps (after the Heli-Pack)" : "UYA jumps");
     add(s_cfg.uya_stick, "UYA stick push");
     add(s_cfg.uya_air_steer, "UYA air steering");
-    add(s_cfg.no_crouch && !s_cfg.r1_combo, "R1 pack jumps");
-    add(s_cfg.r1_combo, "R1 + Square throw, R1 + X pack jump");
-    add(s_cfg.quick_throw, "L2 + Square throw");
+    add(s_cfg.stance_pack_jump && !s_cfg.stance_combo, "Stance pack jumps");
+    add(s_cfg.stance_combo, "Stance + Wrench throw, Stance + Jump pack jump");
+    add(s_cfg.quick_throw, "Strafe + Wrench throw");
     add(s_cfg.keep_momentum, "momentum kept in jumps");
     return out;
 }

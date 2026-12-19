@@ -34,6 +34,10 @@ void poke(gaddr at, T value) {
 
 // A pointer the game stored is usable if it's set and lands in the console's 32 MB of RAM.
 bool valid(gaddr at);
+// Whether `size` bytes at game address `at` are mapped in this process, read and write: main memory, or room the port
+// made past it (an effect's records on its draw's stack, 1.2.243; OpenRAC's own copies of menu lists, as the pause
+// Options list with its Video item, 1.2.492). Windows asks the system; Linux: main memory only.
+bool reachable(gaddr at, std::uint32_t size);
 
 // Three floats in a row (a place, a row of a turn): out[0..2] from at, at + 4, at + 8.
 inline void peek3(gaddr at, float out[3]) {
@@ -51,6 +55,10 @@ float game_float(std::uint32_t address);  // a float of the main program
 // This tick's time units. Until the game has set them (a tick between 1/100 and 1/25 s, a scale near
 // 1), NTSC's stand in.
 omni_tick read_tick();
+
+// Whether the player is on a controller now: OpenRAC's device in use (any key or the mouse switches it to the
+// keyboard and mouse, the controller back). A controller replay (recorder_link) counts as a controller.
+bool on_controller();
 
 int state();         // the hero's movement state (G1_STATE_*)
 int control_mode();  // the hero's control mode (G1_MODE_*)

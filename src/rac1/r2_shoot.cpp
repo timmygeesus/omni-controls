@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Omni Controls: "R2 shoots" (r2_shoot.h).
+// Omni Controls: "Shoot" (r2_shoot.h).
 #include "rac1/r2_shoot.h"
 
 #include "rac1/data/memory.h"
@@ -27,7 +27,7 @@ void load(bool on, std::uint32_t shoot_button) {
 // remapped buttons (omni_remap_button), and the shoot button's pressure goes to the fire button's.
 void after_pad_poll() {
     // On foot, on the Swingshot's line (grapple 0xD, swing 0xE: it hangs on while the fire button
-    // is held, so R2 let go there and he fell) and on a rail (grind 0xF: the hand item fires there
+    // is held, so Shoot let go there and he fell) and on a rail (grind 0xF: the hand item fires there
     // too, hero_wrench_and_grapple.c). Every other mode with the item input is a foot mode.
     const int mode = peek<int32_t>(hero_at(OMNI_HERO_CONTROL_MODE));
     if (!s_on || !tags::has(tags::Tag::Playing) || !(on_foot_mode(mode) || mode == 0xD || mode == 0xE || mode == 0xF)) {

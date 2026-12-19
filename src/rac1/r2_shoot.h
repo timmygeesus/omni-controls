@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Omni Controls: "R2 shoots" (r2_shoot), its own feature (1.2.163). The shoot action's button
-// (bindings.h, R2) is shown to the game as its fire button (Circle).
+// Omni Controls: "Shoot" (r2_shoot), its own feature (1.2.163). The shoot action's button
+// (bindings.h) is shown to the game as its fire button (Circle).
 #ifndef OMNI_RAC1_R2_SHOOT_H
 #define OMNI_RAC1_R2_SHOOT_H
 

@@ -26,7 +26,7 @@ bool s_grow = false;  // setting crosshair_grow
 // scale_ticks(240) ticks (240 / frame scale).
 float s_spin = 0.0f;
 
-// "Crosshair grow and shrink (L2)": the crosshair grows with the strafe view itself. Pressing the strafe button it
+// "Crosshair grow and shrink": the crosshair grows with the strafe view itself. Pressing the strafe button it
 // starts at 40% size and grows to full size over 12 frame-scale units (0.2 s), easing out; letting
 // go it shrinks back the same way, then is gone. Pressing or letting go part way, it turns back
 // from the size it had reached. Changing weapons changes nothing: the new weapon's crosshair shows
@@ -109,7 +109,7 @@ void browser_update() {
         s_mod->info("Crosshair browser: picture " + std::to_string(c.picture) + " (" + c.used_by + ")");
     }
     char label[160];
-    std::snprintf(label, sizeof label, "Crosshair %d of %d: picture %d (%s)   , . to change   hold L2 to see it",
+    std::snprintf(label, sizeof label, "Crosshair %d of %d: picture %d (%s)   , . to change   hold Strafe to see it",
                   s_pick + 1, G1_CROSSHAIR_COUNT, c.picture, c.used_by);
     debug_view::set_label(debug_view::kCrosshairLabel, label);
 }

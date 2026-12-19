@@ -3,6 +3,7 @@
 // The throwing gloves' shared rules (gloves.h).
 #include "rac1/gloves.h"
 
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -97,20 +98,22 @@ void at_once_after(const G1Weapon* w, std::uint32_t glove) {
     }
 }
 
-// ---- aim with the aim camera ----
+// ---- aim with the passive camera ----
+// Only while aiming (strafing mode in the passive camera; owner, 1.2.338): otherwise, Camera: Passive included,
+// a glove throws where he faces and its marker follows him, as in the original game.
 
 bool aims_with_camera(const G1Weapon* w) {
-    if (!g1_marked(w, G1_MARK_AIMS_WITH_LOOK) || !tags::has(tags::Tag::LockStrafe)) {
+    if (!g1_marked(w, G1_MARK_AIMS_WITH_LOOK) || !tags::has(tags::Tag::Aiming)) {
         return false;
     }
-    return s_set.aim_camera || (s_set.modified_bomb && w->item == G1_ITEM_BOMB_GLOVE);
+    return s_set.passive_camera || (s_set.modified_bomb && w->item == G1_ITEM_BOMB_GLOVE);
 }
 
 game::gaddr s_look_at = 0;
 std::uint32_t s_look_was = 0;
 std::uint32_t s_look_shown = 0;
 
-const G1Weapon* s_said_look = nullptr;  // the trace said this glove aims with the aim camera
+const G1Weapon* s_said_look = nullptr;  // the trace said this glove aims with the passive camera
 
 void look_before(const G1Weapon* w) {
     s_look_at = 0;
@@ -122,7 +125,7 @@ void look_before(const G1Weapon* w) {
     }
     if (s_trace && s_said_look != w) {
         s_said_look = w;
-        game::mod().info(std::string(w->name) + ": aims with the aim camera");
+        game::mod().info(std::string(w->name) + ": aims with the passive camera");
     }
     s_look_at = game::pad_at(OMNI_PAD_HELD);
     s_look_was = game::peek<std::uint32_t>(s_look_at);
@@ -137,9 +140,9 @@ void look_after() {
     s_look_at = 0;
 }
 
-// ---- the aim camera's landing point (Mine, Doom, Decoy; the Bomb Glove's own is bomb_glove.cpp's) ----
+// ---- the passive camera's landing point (Mine, Doom, Decoy; the Bomb Glove's own is bomb_glove.cpp's) ----
 
-// The owner's 1.2.235: each glove's landing marker follows the aim camera steadily, as the Bomb Glove's, at its own
+// The owner's 1.2.235: each glove's landing marker follows the passive camera steadily, as the Bomb Glove's, at its own
 // vanilla reach (g1_reach) and throw shape (k_g1_glove_throws); no lock-on, no homing. The game's own aimed throw
 // tests a fixed-length line from the camera and puts a near point ahead of him, so its marker jumped (1.2.232's
 // measure). After the glove's update the thing it held (still held, or let go this tick) gets the velocity that
@@ -150,7 +153,7 @@ game::gaddr s_held = 0;               // what the glove held before its update (
 const G1Weapon* s_said_lands = nullptr;  // the trace said this glove lands on the aim point
 
 bool lands_on_aim(const G1Weapon* w) {
-    return s_set.aim_camera && g1_glove_throw(w->item) != nullptr && tags::has(tags::Tag::LockStrafe);
+    return s_set.passive_camera && g1_glove_throw(w->item) != nullptr && tags::has(tags::Tag::Aiming);
 }
 
 void land_before(const G1Weapon* w, std::uint32_t glove) {
@@ -214,17 +217,18 @@ void land_after(const G1Weapon* w) {
     bomb_glove::place_marker(held, t->marker, from, v, fall);  // smooth: where the throw lands
     if (s_trace && s_said_lands != w) {
         s_said_lands = w;
-        game::mod().info(std::string(w->name) + ": lands on the aim camera's point");
+        game::mod().info(std::string(w->name) + ": lands on the passive camera's point");
     }
 }
 // ---- Trace: the camera and the landing marker (1.2.239, for the owner's checks of the marker) ----
 
-// One line a tick while a glove is out in the lock-strafe mode: the game camera (place, pitch, yaw), Ratchet's
+// One line a tick while a glove is out in the passive camera: the game camera (place, pitch, yaw), Ratchet's
 // place, the game's marker (worked out in the held thing's own update, before the glove's) and the marker after the
 // glove's update (the one drawn; the mod's when it moved it).
 game::gaddr s_trace_vars = 0;     // the held thing's vars (0: none)
 std::uint32_t s_trace_marker = 0;
 float s_game_marker[3] = {};
+float s_trace_hand_up = 0.0f;
 
 void put_floats(std::string& out, game::gaddr at, int count) {
     char b[24];
@@ -236,7 +240,7 @@ void put_floats(std::string& out, game::gaddr at, int count) {
 
 void marker_trace_before(const G1Weapon* w, std::uint32_t glove) {
     s_trace_vars = 0;
-    if (!s_trace || !tags::has(tags::Tag::LockStrafe)) {
+    if (!s_trace || !tags::has(tags::Tag::PassiveCamera)) {  // aiming or not (owner 1.2.342: compare the two)
         return;
     }
     const G1GloveThrow* t = g1_glove_throw(w->item);
@@ -253,6 +257,7 @@ void marker_trace_before(const G1Weapon* w, std::uint32_t glove) {
     }
     s_trace_vars = hv;
     s_trace_marker = marker;
+    s_trace_hand_up = t != nullptr ? t->hand_up : G1_BOMB_HAND_UP;
     for (std::uint32_t i = 0; i < 3; ++i) {
         s_game_marker[i] = game::peek<float>(hv + marker + 4u * i);
     }
@@ -279,6 +284,14 @@ void marker_trace_after(const G1Weapon* w) {
                   static_cast<double>(s_game_marker[1]), static_cast<double>(s_game_marker[2]));
     s += b;
     put_floats(s, s_trace_vars + s_trace_marker, 3);
+    // How far across the drawn marker is from his hand (the vanilla throw's start) and from his feet.
+    float hand[3];
+    bomb_glove::hand_point(s_trace_hand_up, hand);
+    const float mx = game::peek<float>(s_trace_vars + s_trace_marker), my = game::peek<float>(s_trace_vars + s_trace_marker + 4);
+    const float hx = game::peek<float>(game::hero_at(OMNI_HERO_POS)), hy = game::peek<float>(game::hero_at(OMNI_HERO_POS + 4));
+    std::snprintf(b, sizeof b, " | %s: %.3f across from his hand, %.3f from his feet", tags::has(tags::Tag::Aiming) ? "aiming" : "not aiming",
+                  static_cast<double>(std::hypot(mx - hand[0], my - hand[1])), static_cast<double>(std::hypot(mx - hx, my - hy)));
+    s += b;
     game::mod().info(s);
     s_trace_vars = 0;
 }
@@ -296,8 +309,9 @@ void on_glove(Original& original, std::uint32_t glove) {
         return;
     }
     const bool bomb = w->item == G1_ITEM_BOMB_GLOVE && s_set.modified_bomb;
-    // No lock-on in the classic camera: the glove's own enemy pick undone (its game code is the Bomb Glove's).
-    const bool unpick = s_set.no_classic_lock && g1_marked(w, G1_MARK_PICKS_ENEMY) && !tags::has(tags::Tag::LockStrafe);
+    // No lock-on outside the aim (the Active Camera (Vanilla), or the passive camera not aiming): the glove's own
+    // enemy pick undone (its game code is the Bomb Glove's).
+    const bool unpick = s_set.no_classic_lock && g1_marked(w, G1_MARK_PICKS_ENEMY) && !tags::has(tags::Tag::Aiming);
     at_once_before(w);
     look_before(w);
     land_before(w, glove);
@@ -325,7 +339,7 @@ void on_glove(Original& original, std::uint32_t glove) {
 bool needed(int item) {
     const G1Weapon* w = g1_weapon_by_item(item);
     return (s_set.at_once && g1_marked(w, G1_MARK_GLOVE_RELEASE))
-           || (s_set.aim_camera && (g1_marked(w, G1_MARK_AIMS_WITH_LOOK) || g1_glove_throw(item) != nullptr))
+           || (s_set.passive_camera && (g1_marked(w, G1_MARK_AIMS_WITH_LOOK) || g1_glove_throw(item) != nullptr))
            || (s_set.no_classic_lock && g1_marked(w, G1_MARK_PICKS_ENEMY))
            || (s_set.modified_bomb && item == G1_ITEM_BOMB_GLOVE);
 }

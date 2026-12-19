@@ -19,8 +19,10 @@ namespace omni_controls::rac1::debug_view {
 
 //   Browser labels: one line each for the demo browser (demo_idle.cpp) and the crosshair browser
 //               (crosshair.cpp), naming what they show.
-// Takes the overlay if any view is on. Returns false if this OpenRAC can't draw overlays.
+// Adds its drawer to the mod's overlay (overlay.h) if any view is on.
 bool load(openrac::Mod& mod, bool aim_laser, bool info_panel, bool labels, bool shapes);
+// The overlay was refused (an OpenRAC with no on-screen drawing): every view off, with a warning if any was on.
+void no_overlay(openrac::Mod& mod);
 
 // The hit spheres to draw (Hit spheres view), set once a level tick; the last set stays until the next.
 struct Sphere {

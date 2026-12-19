@@ -1,27 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Ratchet's body poses (throw_swing.h): the throw swing, the R1 crouch stance and the everyday
+// Ratchet's body poses (throw_swing.h): the throw swing, the Stance pose and the everyday
 // crouch face. All three turn his joints with hero_set_joints, in one list.
 //
 // The throw swing (first made as the Throw Swing test mod): when Ratchet throws the wrench without
-// the game's own throw animation (strafe + Square, R1 + Square, or any throw outside the crouch
-// throw), his upper body plays his first combo swing (sequence 0x17). Stationary R1 + Square
-// uses the vanilla crouch throw (0x1A) until he moves. Moving R1 + Square uses the same clip
-// on the whole upper body (its root set to the clip's turn in the model, so it sits as in the
-// standing throw) while the hips and legs keep their current gait.
+// the game's own throw animation (Strafe + Wrench, Stance + Wrench), his upper body plays the vanilla
+// crouch throw (0x1A) over whatever his hips and legs do (its root set to the clip's turn in the model,
+// so it sits as in the standing throw). Stationary Stance + Wrench is the game's own crouch throw
+// (stance_throw.cpp), so it plays nothing here.
 //
 // How: each tick, the throw is seen by the wrench slot's "thrown" byte (+0x10AA) going to 1. Then,
-// for the swing's length, the joints of his upper body are turned to the swing's keys (the hero
-// class's sequence 0x17) with hero_set_joints: each joint gets the turn that takes his own pose to
-// the swing's (composed after it, as the port composes a mod's joint turns). The swing fades in
-// over a few ticks from his own pose and back out at its end. His own pose is read from his moby's
-// two keys (+0x68, +0x6C) and their blend (+0x54). With "keep head" on, his head is turned back
-// by what the swing turned the body under it, so it faces where his own animation has it (in the
-// swing his head turns right as his body turns left), and the joints on it (ears, face) keep
-// their own animation. (moby_set_joint_poses is not used: the port's per-moby calls do not reach
-// the hero.)
+// until the catch ends, the joints of his upper body are turned to the clip's keys with
+// hero_set_joints: each joint gets the turn that takes his own pose to the clip's (composed after it,
+// as the port composes a mod's joint turns). It fades in over a few ticks from his own pose, loops its
+// waiting keys while the wrench flies and fades out at the catch's end. His own pose is read from his
+// moby's two keys (+0x68, +0x6C) and their blend (+0x54). (moby_set_joint_poses is not used: the
+// port's per-moby calls do not reach the hero.)
 //
-// The R1 crouch stance: while R1 is held on the ground (R1 button "Pack jump" or "Combo button"),
+// The Stance pose: while Stance is held on the ground (Stance "Pack jump" or "Combo"),
 // part of the game's crouch is blended onto him without stopping him. Each part has its own slider,
 // how far toward the full crouch pose it goes (0% none, 100% all of it):
 //   body       the line from the waist up to the neck (the spine and neck): the crouch's bend
@@ -40,19 +36,19 @@
 //              animation (so they still move: wind through his fur); and the perk (the same
 //              change turned the other way, ears up: an approximation of the pricked ears the
 //              game's heavy-weapon holding animation gives, which isn't loaded for other items).
-// The ears keep their own animation. It eases in and out with R1, and gives way to the throw swing
+// The ears keep their own animation. It eases in and out with Stance, and gives way to the throw swing
 // on the upper body while the swing plays. A picture only: nothing about his movement changes.
 //
-// The sprint's movement ("R1 sprint: arm swing" and "R1 sprint: chest twist" sliders, 0-200%):
-// while he runs with R1 held (the R1 sprint), his arms' swing and his chest's twist are multiplied,
+// The sprint's movement ("Stance sprint: arm swing" and "Stance sprint: chest twist" sliders, 0-200%):
+// while he runs with Stance held (the Stance sprint), his arms' swing and his chest's twist are multiplied,
 // each about the middle of the run cycle he is playing (the average of its keys), so the swing
 // grows without changing where his arms rest. The chest twist is the turn about his up axis of the
 // upper body's root (spine, shoulders, arms and head ride along with it). And each arm can take the
-// ice skate's wide stance ("R1 sprint: skate left / right arm"), layered on the run's arms. Eased
+// ice skate's wide stance ("Stance sprint: skate left / right arm"), layered on the run's arms. Eased
 // in and out.
 //
 // The everyday face ("Everyday crouch face" slider): the crouch's face, all the time while he
-// stands, walks or runs (eased off in jumps, attacks, scenes...). With R1 held the face shows
+// stands, walks or runs (eased off in jumps, attacks, scenes...). With Stance held the face shows
 // whichever of the two amounts is higher: they never add up.
 //
 // The key format (a 0x10-byte header, then a quaternion of four s16 per joint, then translation
@@ -72,7 +68,9 @@
 #include "rac1/data/addresses.h"
 #include "rac1/data/memory.h"
 #include "rac1/data/rac1_numbers.h"
-#include "rac1/extras.h"
+#include "rac1/grapple_quiet.h"
+#include "rac1/stance_throw.h"
+#include "rac1/strafe_throw.h"
 #include "rac1/tags.h"
 #include "rac1/skeleton.h"
 #include "rac1/throw_pose.h"
@@ -89,8 +87,6 @@ using throw_pose::Vec3;
 
 using namespace skeleton;
 
-constexpr int kSwingSeq = 0x17;  // the first swing of the combo (HeroEnterMoveState, state 0x13)
-constexpr int kCrouchThrowSeq = G1_THROW_SEQ;
 constexpr int kThrowLoopStart = G1_THROW_LOOP_FIRST, kThrowLoopEnd = G1_THROW_LOOP_LAST,
               kThrowCatch = G1_THROW_CATCH_KEY;
 constexpr int kWrenchReturning = 11;
@@ -137,6 +133,14 @@ bool swing_mode(int mode) {
     }
 }
 
+// Moves that turn his whole body over (the double jump's flip, the high jump: the strafe flip). The
+// throw's upper body is set in the model (its root turned in the model), so it would hold his top half
+// upright through them: such a move takes over from it, blending it out over kGiveWayTicks (1.2.351).
+bool turns_whole_body(int state) {
+    return state == G1_STATE_DOUBLE_JUMP || state == G1_STATE_HIGH_JUMP;
+}
+constexpr int kGiveWayTicks = 4;
+
 // Control modes the crouch stance and the everyday face show in: on the ground (standing, running
 // and strafing, landing).
 bool stance_mode(int mode) {
@@ -166,27 +170,31 @@ bool s_trace = false;
 
 // The throw swing.
 bool s_swing_on = false;  // the throw swing is switched on
+bool s_grapple_on = false;  // the grapple's fire on his upper body (grapple_quiet::kFireAnimation)
+int s_ropes_seen = 0;       // grapple_quiet::ropes_started() last tick
 constexpr float k_speed = 1.0f;       // the clip's own speed
-constexpr float k_throw_speed = extras::THROW_WINDUP_SPEED;  // the vanilla throw's wind-up and throw
+constexpr float k_throw_speed = stance_throw::kWindupSpeed;  // the Stance throw's wind-up and throw
 constexpr float k_start = 0.0f;       // first key played
 constexpr int k_in_ticks = 3;         // ticks to blend in
 constexpr float k_out_frames = 4.0f;  // keys to blend out
 bool s_was_thrown = false;
 bool s_playing = false;
 throw_pose::Play s_play;
-bool s_vanilla_throw = false;     // a moving R1 + Square: the crouch throw on the upper body
+// The playing throw's animation: its own line (strafe_throw.h, stance_throw.h).
+const wrench_throw::Animation* s_anim = &stance_throw::kAnimation;
 bool s_catching = false;
+float s_give_way = 1.0f;  // 1 while it plays; going down to 0 while a move that turns his whole body takes over
 const char* s_last_path = "off";  // for the trace: how the last tick's pose was set
 float s_last_w = 0.0f;
 
-// The R1 crouch stance and the everyday face.
+// The Stance pose and the everyday face.
 bool s_stance_on = false;       // the stance is switched on
 Amounts s_amounts;              // the sliders
-float s_stance = 0.0f;          // how far into the stance, 0 to 1 (R1 held, eased)
+float s_stance = 0.0f;          // how far into the stance, 0 to 1 (Stance held, eased)
 float s_standing = 0.0f;        // how still he stands, 0 to 1 (eased): the legs' crouch
 float s_skating = 0.0f;         // sprint skate layer weight before smoothing
 float s_sprinting = 0.0f;       // how far into the sprint's movement, 0 to 1 (eased)
-bool s_sprint_on = false;       // the R1 sprint is switched on
+bool s_sprint_on = false;       // the Stance sprint is switched on
 
 // The middle of each animation sequence's movement, per joint (its keys averaged), for the class
 // it was worked out for.
@@ -239,7 +247,7 @@ bool find_parts(gaddr cls) {
     s_part.clear();
     const std::vector<int> parent = parents(cls);
     if (parent.empty()) {
-        s_mod->warn("Ratchet's skeleton isn't the one expected: the throw swing and R1 crouch stance are off");
+        s_mod->warn("Ratchet's skeleton isn't the one expected: the throw swing and Stance pose are off");
         return false;
     }
     const int n = static_cast<int>(parent.size());
@@ -249,7 +257,7 @@ bool find_parts(gaddr cls) {
     s_on_head = s_head >= 0 ? throw_pose::below(parent, s_head)
                             : std::vector<bool>(static_cast<std::size_t>(n), false);
     if (s_upper.empty() || s_upper.size() > OPENRAC_JOINT_OFFSETS_MAX) {
-        s_mod->warn("Couldn't find Ratchet's upper body: the throw swing and R1 crouch stance are off");
+        s_mod->warn("Couldn't find Ratchet's upper body: the throw swing and Stance pose are off");
         s_upper.clear();
         return false;
     }
@@ -399,7 +407,7 @@ bool set_joints(const std::vector<openrac_joint_offset>& joints) {
     const bool done = put(kThrow, joints);
     if (!done && !joints.empty() && !s_warned_set) {
         s_warned_set = true;
-        s_mod->warn("OpenRAC refused to turn Ratchet's joints: the throw swing and R1 crouch stance can't show");
+        s_mod->warn("OpenRAC refused to turn Ratchet's joints: the throw swing and Stance pose can't show");
     }
     s_joints_on = done && !joints.empty();
     return done;
@@ -575,20 +583,29 @@ void capture_skate_arms(gaddr cls) {
 
 // Moves the throw swing on by one tick (`key`: the key it shows now).
 void advance_swing(const Sequence& swing, int key) {
-    // The vanilla throw: its wind-up and throw (up to the waiting loop) k_throw_speed times as fast,
-    // as the standing throw's (extras.cpp), and its catch by its slider; every key still shows.
-    float speed = k_speed;
-    if (s_vanilla_throw) {
-        speed *= s_catching ? s_amounts.catch_speed : s_play.frame < kThrowLoopStart ? k_throw_speed : 1.0f;
+    // Its wind-up and throw (up to the waiting loop) k_throw_speed times as fast, as the standing
+    // throw's (stance_throw.cpp), and its catch by its slider; every key still shows. The waiting loop
+    // loops while the wrench flies.
+    const int first = s_anim->loop_first, last = s_anim->loop_last;
+    if (!s_anim->waits_for_catch) {  // its own speed; its loop while `holds` says so, then on to its end
+        throw_pose::step(s_play, swing.rate(key), k_speed);
+        if (!s_catching && (last < first || last > swing.count - 1 || (s_anim->holds != nullptr && !s_anim->holds()))) {
+            s_catching = true;  // out of the loop
+        }
+        if (!s_catching && s_play.frame >= static_cast<float>(last) + 1.0f) {
+            s_play.frame -= static_cast<float>(last + 1 - first);
+        }
+        return;
     }
+    const float speed = k_speed * (s_catching ? s_amounts.catch_speed : s_play.frame < first ? k_throw_speed : 1.0f);
     throw_pose::step(s_play, swing.rate(key), speed);
-    if (s_vanilla_throw && !s_catching && s_play.frame >= kThrowLoopEnd + 1.0f) {
-        s_play.frame -= kThrowLoopEnd + 1.0f - kThrowLoopStart;
+    if (!s_catching && s_play.frame >= static_cast<float>(last) + 1.0f) {
+        s_play.frame -= static_cast<float>(last + 1 - first);
     }
 }
 
-// One tick of his pose: his own, the throw swing on the upper body while it plays (his head kept
-// facing ahead), the sprint's bigger movement, and the crouch's parts on top.
+// One tick of his pose: his own, the throw on the upper body while it plays, the sprint's bigger
+// movement, and the crouch's parts on top.
 void pose_tick(gaddr moby, Stance stance) {
     const gaddr cls = rd<std::uint32_t>(moby + OMNI_MOBY_CLASS);
     const int joints = rd<std::uint8_t>(cls + OMNI_CLASS_JOINTS);
@@ -600,17 +617,19 @@ void pose_tick(gaddr moby, Stance stance) {
     float f = 0.0f, end = 0.0f;
     int i = 0;
     if (s_playing) {
-        swing = sequence_of(cls, s_vanilla_throw ? kCrouchThrowSeq : kSwingSeq);
+        swing = sequence_of(cls, s_anim->seq);
         const float last = static_cast<float>(swing.count - 1);
         end = last;  // the whole clip
-        if (swing.record == 0 || swing.count < 2 || s_play.frame >= end) {
+        // While it loops (its loop may end on its last key, as the grapple fire's 10-14 may), it never ends.
+        const bool looping = !s_catching && s_anim->loop_first <= s_anim->loop_last && s_anim->loop_last <= swing.count - 1;
+        if (swing.record == 0 || swing.count < 2 || (s_play.frame >= end && !looping)) {
             stop_swing("done");
         } else {
             i = static_cast<int>(s_play.frame);
             f = s_play.frame - static_cast<float>(i);
             ka = swing.key(i, joints);
-            const bool wrap = s_vanilla_throw && !s_catching && i == kThrowLoopEnd;
-            kb = swing.key(wrap ? kThrowLoopStart : std::min(i + 1, swing.count - 1), joints);
+            const bool wrap = !s_catching && i == s_anim->loop_last && s_anim->loop_first <= s_anim->loop_last;
+            kb = swing.key(wrap ? s_anim->loop_first : std::min(i + 1, swing.count - 1), joints);
             if (ka == 0 || kb == 0) {
                 stop_swing("a key couldn't be read");
             }
@@ -623,10 +642,10 @@ void pose_tick(gaddr moby, Stance stance) {
         return;
     }
 
-    const float fade_out = s_vanilla_throw && !s_catching ? 0.0f : k_out_frames;
-    const float w = s_playing ? throw_pose::weight(s_play, end, k_in_ticks, fade_out) : 0.0f;
+    const float fade_out = !s_catching ? 0.0f : k_out_frames;  // not while it loops
+    const float w = s_playing ? throw_pose::weight(s_play, end, k_in_ticks, fade_out) * s_give_way : 0.0f;
     s_last_w = w;
-    s_last_path = !s_playing ? "stance" : s_vanilla_throw ? "moving-throw" : "swing";
+    s_last_path = !s_playing ? "stance" : s_anim->path;
     // His own pose now: the moby's two keys and their blend.
     gaddr own_a = rd<std::uint32_t>(moby + OMNI_MOBY_FRAME_DATA);
     gaddr own_b = rd<std::uint32_t>(moby + OMNI_MOBY_NEXT_DATA);
@@ -645,8 +664,7 @@ void pose_tick(gaddr moby, Stance stance) {
         return;
     }
 
-    const float upper_swing = s_vanilla_throw ? 0.0f : w;
-    const bool moving_throw = s_playing && s_vanilla_throw;
+    const bool moving_throw = s_playing;
     const float stance_share = 1.0f - w;
 
     // The keys: the held crouch, the low-health idle (the ears), and the standing idle (for the
@@ -663,8 +681,8 @@ void pose_tick(gaddr moby, Stance stance) {
         }
     }
 
-    // Every joint's own turn, and the turn it should have, in the game's form. First the throw
-    // swing's blend on the upper body.
+    // Every joint's own turn, and the turn it should have, in the game's form (the throw is put on the
+    // upper body further down).
     const int n = static_cast<int>(s_parent.size());
     std::vector<Quat> own(static_cast<std::size_t>(n)), want(static_cast<std::size_t>(n));
     std::vector<bool> upper(static_cast<std::size_t>(n), false);
@@ -677,10 +695,7 @@ void pose_tick(gaddr moby, Stance stance) {
             q = throw_pose::nlerp(q, key_quat(own_b, j), own_t);
         }
         own[static_cast<std::size_t>(j)] = q;
-        want[static_cast<std::size_t>(j)] =
-            s_playing && upper[static_cast<std::size_t>(j)]
-                ? throw_pose::nlerp(q, throw_pose::nlerp(key_quat(ka, j), key_quat(kb, j), f), upper_swing)
-                : q;
+        want[static_cast<std::size_t>(j)] = q;
     }
 
     // The sprint's movement: his arms' swing and his chest's twist multiplied about the middle of
@@ -720,26 +735,6 @@ void pose_tick(gaddr moby, Stance stance) {
                 want[r] = throw_pose::keep_world(parent_world, throw_pose::mul(extra, now_world));
             }
         }
-    }
-
-    // Keep the head through the swing: its turn in the model stays its own animation's, whatever
-    // the swing did to the body under it; the joints on it keep their own.
-    const bool keep = s_playing && !s_vanilla_throw && s_head > 0 && s_head < n;
-    if (keep) {
-        Quat own_world{}, parent_world{};
-        std::vector<int> line;
-        for (int a = s_head, guard = 0; a >= 0 && guard <= n; a = s_parent[static_cast<std::size_t>(a)], ++guard) {
-            line.push_back(a);
-        }
-        // From the root down to the head; the parent's turn stops before the head.
-        for (auto it = line.rbegin(); it != line.rend(); ++it) {
-            const std::size_t a = static_cast<std::size_t>(*it);
-            own_world = throw_pose::mul(own_world, throw_pose::conj(own[a]));
-            if (*it != s_head) {
-                parent_world = throw_pose::mul(parent_world, throw_pose::conj(want[a]));
-            }
-        }
-        want[static_cast<std::size_t>(s_head)] = throw_pose::keep_world(parent_world, own_world);
     }
 
     // The crouch's share for each joint: its part's, the body and arms giving way to the swing.
@@ -811,7 +806,7 @@ void pose_tick(gaddr moby, Stance stance) {
     // the arms branch from) the way it sits on it in his standing idle, so it tilts, sways and turns
     // with the shoulders; at 0 it keeps its own animation's turn in the model (steadied, looking
     // ahead); in between, a blend of the two.
-    if (stance.head_follow > 0.0f && !keep && idle != 0 && s_chest >= 0 && s_head > 0 && s_head < n
+    if (stance.head_follow > 0.0f && idle != 0 && s_chest >= 0 && s_head > 0 && s_head < n
         && s_part[static_cast<std::size_t>(s_head)] == kHead) {
         std::vector<int> line;
         for (int a = s_head, guard = 0; a >= 0 && guard <= n; a = s_parent[static_cast<std::size_t>(a)], ++guard) {
@@ -840,11 +835,11 @@ void pose_tick(gaddr moby, Stance stance) {
 
     std::vector<openrac_joint_offset> out;
     out.reserve(static_cast<std::size_t>(n));
-    // The whole standing crouch (R1 held, standing still). The swing replaces it; a moving
-    // throw keeps it under the throw, so stopping mid-throw eases his legs and hips into the ready
-    // crouch (on the stance's own easing) while the upper body finishes the throw over them, and
-    // the upper body settles into the crouch as the throw fades at its end.
-    const float full_crouch = crouch != 0 ? stance.stationary_crouch * (moving_throw ? 1.0f : 1.0f - w) : 0.0f;
+    // The whole standing crouch (Stance held, standing still). The throw keeps it under itself, so
+    // stopping mid-throw eases his legs and hips into the ready crouch (on the stance's own easing)
+    // while the upper body finishes the throw over them, and the upper body settles into the crouch as
+    // the throw fades at its end.
+    const float full_crouch = crouch != 0 ? stance.stationary_crouch : 0.0f;
     // A moving throw plays the vanilla throw on the whole upper body (spine, chest, neck, head,
     // arms) while the legs keep his walk or run. The clip's joint turns are each relative to the
     // joint below, and the clip's hips are not the run's, so its upper body's root is set to the
@@ -877,21 +872,13 @@ void pose_tick(gaddr moby, Stance stance) {
     for (int j = 0; j < n; ++j) {
         const std::size_t u = static_cast<std::size_t>(j);
         const float share = crouch != 0 ? crouch_share(j) : 0.0f;
-        // With the head kept through the swing, the joints on it keep their own (but the face's
-        // crouch).
-        if (keep && s_on_head[u] && !(share > 0.0f || full_crouch > 0.0f)) {
-            continue;
-        }
-        // His own move, the swing's on the upper body, then the crouch's.
+        // His own move, then the crouch's (the throw's places ride with his gait).
         const Vec3 rest = rest_trans(common, j);
         Vec3 own_tr = key_trans(own_a, j, rest);
         if (own_b != 0) {
             own_tr = throw_pose::lerp(own_tr, key_trans(own_b, j, rest), own_t);
         }
         Vec3 to = own_tr;
-        if (s_playing && upper[u] && !(keep && j == s_head)) {
-            to = throw_pose::lerp(own_tr, throw_pose::lerp(key_trans(ka, j, rest), key_trans(kb, j, rest), f), upper_swing);
-        }
         if (share > 0.0f) {
             to = throw_pose::lerp(to, key_trans(crouch, j, rest), share);
         }
@@ -978,7 +965,7 @@ void tick() {
     }
 
     // Frame callbacks can still run when the hero update is frozen. Keep the last pose until
-    // the wheel closes instead of blending the R1 layers in or out on the frozen hero.
+    // the wheel closes instead of blending the Stance layers in or out on the frozen hero.
     if (s_amounts.sprint && (tags::has(tags::Tag::InQuickSelect)
         || (s_cinematic != 0 && rd<std::int32_t>(s_mod->relocate_level(0, s_cinematic)) != 0))) {
         return;
@@ -1008,28 +995,56 @@ void tick() {
         }
     }
 
-    // The throw swing: a new throw, other than the crouch throw (its own animation) or in first
-    // person. A standing R1 + Square is the game's own crouch throw now (extras.cpp), so it plays
-    // no swing here.
-    if (s_swing_on && thrown && !s_was_thrown && rd<std::int32_t>(s_hero + OMNI_HERO_ITEM_ID) == 8
+    // The throw swing: a new throw of the mod's (each its own animation line: the Stance throw's unless
+    // standing still, the Strafe throw's), other than the crouch throw (its own animation) or in first
+    // person. A standing Stance + Wrench is the game's own crouch throw (stance_throw.cpp), so it plays
+    // nothing here. A class whose clip has no catch plays nothing.
+    const wrench_throw::Animation* asked = stance_throw::this_tick() == stance_throw::Pose::upper_body ? &stance_throw::kAnimation
+                                           : strafe_throw::this_tick()                                ? &strafe_throw::kAnimation
+                                                                                                      : nullptr;
+    if (s_swing_on && thrown && !s_was_thrown && asked != nullptr && rd<std::int32_t>(s_hero + OMNI_HERO_ITEM_ID) == 8
         && state != G1_STATE_CROUCH_SWING && state != G1_STATE_LOOK && state != G1_STATE_LOOK_RELEASE_WAIT && swing_mode(mode)
-        && extras::r1_throw_this_tick() != extras::R1Throw::standing && find_parts(cls)) {
+        && find_parts(cls) && sequence_of(cls, asked->seq).count > kThrowCatch + 1) {
         s_playing = true;
         s_play = throw_pose::Play{k_start, 0};
-        const auto launch = extras::r1_throw_this_tick();
-        s_vanilla_throw = launch != extras::R1Throw::none
-                          && sequence_of(cls, kCrouchThrowSeq).count > kThrowCatch + 1;
+        s_anim = asked;
         s_catching = false;
-        const int clip_keys = sequence_of(cls, s_vanilla_throw ? kCrouchThrowSeq : kSwingSeq).count;
-        say("throw seen: swing starts (" + std::string(s_vanilla_throw ? "crouch throw 0x1A" : "combo swing 0x17")
+        s_give_way = 1.0f;
+        const int clip_keys = sequence_of(cls, s_anim->seq).count;
+        say("throw seen: swing starts (" + std::string(s_anim->label)
             + ", " + std::to_string(clip_keys) + " keys, played to key "
             + std::to_string(clip_keys - 1) + ")");
     }
     s_was_thrown = thrown;
+    // The grapple's fire (grapple_quiet.h): a new rope started, he in a move the swing plays over.
+    const int ropes = grapple_quiet::ropes_started();
+    if (s_grapple_on && ropes != s_ropes_seen && swing_mode(mode) && find_parts(cls)
+        && sequence_of(cls, grapple_quiet::kFireAnimation.seq).count >= 2) {
+        s_playing = true;
+        s_play = throw_pose::Play{k_start, 0};
+        s_anim = &grapple_quiet::kFireAnimation;
+        s_catching = false;
+        s_give_way = 1.0f;
+        const int clip_keys = sequence_of(cls, s_anim->seq).count;
+        say("grapple fired: upper body plays (" + std::string(s_anim->label) + ", " + std::to_string(clip_keys) + " keys)");
+    }
+    s_ropes_seen = ropes;
     if (s_playing && (!swing_mode(mode) || state == G1_STATE_CROUCH_SWING)) {
         stop_swing("another move took over");
     }
-    if (s_playing && s_vanilla_throw) {
+    if (s_playing && (s_give_way < 1.0f || turns_whole_body(state))) {
+        if (s_give_way == 1.0f) {
+            char line[96];
+            std::snprintf(line, sizeof line, "swing gives way: a jump that turns his whole body (state 0x%x)",
+                          static_cast<unsigned>(state));
+            say(line);
+        }
+        s_give_way -= 1.0f / static_cast<float>(kGiveWayTicks);
+        if (s_give_way <= 0.0f) {
+            stop_swing("a jump that turns his whole body took over");
+        }
+    }
+    if (s_playing && s_anim->waits_for_catch) {
         if (rd<std::int32_t>(s_hero + OMNI_HERO_ITEM_ID) != 8) {
             stop_swing("the wrench was put away");
         } else if (!s_catching && (!thrown || wrench_about_to_return())) {
@@ -1037,10 +1052,10 @@ void tick() {
             s_catching = true;
         }
     }
-    // The R1 crouch stance: R1 held on the ground (not on Magneboots ground, where R1 still
-    // crouches). The legs' share only while he stands still. the tag R1Moves: not while
+    // The Stance pose: Stance held on the ground (not on Magneboots ground, where Stance still
+    // crouches). The legs' share only while he stands still. the tag StanceMoves: not while
     // backpedalling in the strafe.
-    const bool stance = s_stance_on && tags::has(tags::Tag::R1Moves) && stance_mode(mode) && state != G1_STATE_LOOK
+    const bool stance = s_stance_on && tags::has(tags::Tag::StanceMoves) && stance_mode(mode) && state != G1_STATE_LOOK
                         && state != G1_STATE_CROUCH_SWING && state != G1_STATE_LOOK_RELEASE_WAIT
                         && rd<std::int16_t>(s_hero + OMNI_HERO_UNK308) != 1;
     const float before = s_stance;
@@ -1063,10 +1078,10 @@ void tick() {
             s_stance_on = false;
             s_stance = 0.0f;
         } else {
-            say("R1 crouch stance: on");
+            say("Stance pose: on");
         }
     } else if (s_stance == 0.0f && before > 0.0f) {
-        say("R1 crouch stance: off");
+        say("Stance pose: off");
     }
 
     // The everyday face: standing, walking or running, outside scenes.
@@ -1115,32 +1130,34 @@ std::string trace_note() {
     return buf;
 }
 
-void load(openrac::Mod& mod, bool swing, bool stance, const Amounts& amounts, bool trace) {
+void load(openrac::Mod& mod, bool swing, bool stance, bool grapple, const Amounts& amounts, bool trace) {
     s_mod = &mod;
     set_mod(mod);
     const omni_disc* disc = omni_find_disc(std::string(mod.version()).c_str());
     s_hero = disc != nullptr ? disc->hero : 0;
     const bool sprint_moves = amounts.sprint && (amounts.arm_swing != 1.0f || amounts.chest_twist != 1.0f
                                                  || amounts.skate_left > 0.0f || amounts.skate_right > 0.0f);
-    if (s_hero == 0 || (!swing && !stance && !(amounts.everyday_face > 0.0f) && !sprint_moves)) {
+    if (s_hero == 0 || (!swing && !stance && !grapple && !(amounts.everyday_face > 0.0f) && !sprint_moves)) {
         return;
     }
 
     // Joint turns came with mod interface 1.12: an older OpenRAC plays the game's throw as it is.
     if (mod.api().api_minor < 12) {
-        mod.warn("This OpenRAC is too old for the throw swing, R1 crouch stance and crouch face (mod "
+        mod.warn("This OpenRAC is too old for the throw swing, Stance pose and crouch face (mod "
                  "interface 1.12 or later): they are off");
         return;
     }
 
     s_trace = trace;
     s_swing_on = swing;
+    s_grapple_on = grapple;
+    s_ropes_seen = grapple_quiet::ropes_started();
     s_stance_on = stance;
     s_amounts = amounts;
     s_cinematic = disc->cinematic_mode;
     s_was_thrown = false;
     s_playing = false;
-    s_vanilla_throw = false;
+    s_anim = &stance_throw::kAnimation;
     s_catching = false;
     s_stance = s_standing = s_everyday = s_sprinting = s_skating = 0.0f;
     s_sprint_on = sprint_moves;

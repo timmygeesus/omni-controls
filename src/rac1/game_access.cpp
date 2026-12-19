@@ -3,9 +3,22 @@
 // Omni Controls: reading and writing the game (game_access.h).
 #include "rac1/game_access.h"
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>  // VirtualQuery: whether a record past main memory is mapped (`reachable`)
+#undef near  // windows.h's old macros
+#undef far
+#endif
+
 #include "rac1/data/memory.h"
 #include "rac1/data/rac1_numbers.h"
 #include "rac1/move/pad.h"
+#include "rac1/tags.h"
 
 namespace omni_controls::rac1::game {
 
@@ -26,6 +39,41 @@ bool valid(gaddr at) {
     return at != 0 && at < 0x02000000u;
 }
 
+// Whether `size` bytes at game address `at` are mapped in this process, read and write. The marker's records lie
+// on its draw callback's stack, past the 32 MB of main memory the mod usually reads (1.2.243: `valid` refused
+// them, so 1.2.241-1.2.242 never saw one); Windows says whether the port maps them. Linux: main memory only.
+bool reachable(gaddr at, std::uint32_t size) {
+    if (at == 0) {
+        return false;
+    }
+    if (valid(at) && valid(at + size - 1u)) {
+        return true;
+    }
+#ifdef _WIN32
+    const auto* p = static_cast<const char*>(mod().memory().pointer(at));
+    // The last region the system said is mapped, read and write: most asks fall in it (1.2.495: a menu list in
+    // OpenRAC's own room asked the system for every row, every hit test, which lagged the pause Options page).
+    static const char* s_region_start = nullptr;
+    static const char* s_region_end = nullptr;
+    if (p >= s_region_start && p + size <= s_region_end) {
+        return true;
+    }
+    MEMORY_BASIC_INFORMATION info;
+    if (VirtualQuery(p, &info, sizeof info) != sizeof info || info.State != MEM_COMMIT) {
+        return false;
+    }
+    if ((info.Protect & (PAGE_READWRITE | PAGE_EXECUTE_READWRITE)) == 0 || (info.Protect & PAGE_GUARD) != 0) {
+        return false;
+    }
+    const char* end = static_cast<const char*>(info.BaseAddress) + info.RegionSize;
+    s_region_start = static_cast<const char*>(info.BaseAddress);
+    s_region_end = end;
+    return p + size <= end;
+#else
+    return false;
+#endif
+}
+
 gaddr hero_at(std::uint32_t field) { return s_disc->hero + field; }
 gaddr pad_at(std::uint32_t field) { return s_disc->pad + field; }
 gaddr level_at(std::uint32_t address) { return s_mod->relocate_level(0, address); }
@@ -40,6 +88,15 @@ omni_tick read_tick() {
     const bool sane = t.ft > 0.01f && t.ft < 0.04f && t.ft2 > 0.0f && t.fs2 > 0.0f && t.fs > 0.5f
                       && t.fs < 2.0f;
     return sane ? t : omni_tick_ntsc();
+}
+
+bool on_controller() {
+    if (tags::has(tags::Tag::ControllerReplay)) {
+        return true;
+    }
+    int kind = OPENRAC_HOOK_UNKNOWN;
+    s_mod->button_label(OPENRAC_PAD_CROSS, &kind);
+    return kind != OPENRAC_BUTTONS_KEYS;
 }
 
 int state() { return peek<int32_t>(hero_at(OMNI_HERO_STATE)); }

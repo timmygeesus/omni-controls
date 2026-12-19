@@ -10,8 +10,8 @@ namespace {
 constexpr int kCount = static_cast<int>(Tag::Count);
 
 const char* const k_tag_names[kCount] = {
-    "Playing", "StrafeMode", "LockStrafe", "LockStrafeCamera", "Strafing", "Backpedalling",
-    "Sprinting", "SprintMoves", "R1Moves", "InQuickSelect",
+    "Playing", "OnFoot", "StrafingMode", "PassiveCamera", "PassiveCameraShown", "Aiming", "Strafing", "Backpedalling",
+    "Sprinting", "SprintMoves", "StanceMoves", "InQuickSelect", "ControllerReplay",
 };
 
 Provider s_providers[kCount] = {};

@@ -2,7 +2,7 @@
 //
 // "Modified Suck Cannon" (modified_suck_cannon; a setting again since 1.2.193, always on 1.2.159-1.2.192): an enemy fired
 // from the Suck Cannon rides on a projectile of the mod's own (projectile.h). It flies straight where
-// the gun points (the crosshair in the lock-strafe mode), or at the crosshair's enemy with crosshair targeting,
+// the gun points (the crosshair in the passive camera), or at the crosshair's enemy with crosshair targeting,
 // with the game's reach, never homing on a target of the game's choosing, and keeps the turn it left
 // the gun with (or, with suck_cannon_face_camera, faces the camera's way). A module of its own, so it can become a mod of its own later.
 #ifndef UYA_MOVEMENT_SUCK_CANNON_H
@@ -31,7 +31,7 @@ namespace omni_controls::rac1::suck_cannon {
 // infinite_on: Debug "Infinite Suck Cannon ammo (F9)" (suck_infinite_ammo): while F9 has it on, a fired
 // enemy goes back into the gun where its shot ends instead of bursting (recycle).
 // pull_aim_on: setting "Suck Cannon pulls where the camera looks" (suck_cannon_pull_aim): in third person
-// the pull aims up and down at the crosshair's point in the lock-strafe mode (the aim camera).
+// the pull aims up and down at the crosshair's point in the passive camera.
 // shot.fired_pose: "Modified Suck Cannon: fired enemies leave in their flying pose" (suck_cannon_fired_pose): at the
 // fire the game's 20-tick blend from the in-gun pose into the enemy's fired animation is ended at once.
 // shot.spin: "Modified Suck Cannon: fired enemies roll forward (turns a second)" (suck_cannon_spin_speed): it turns
