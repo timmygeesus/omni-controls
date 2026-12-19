@@ -19,6 +19,14 @@ enum {
     OMNI_HERO_SPEED_XY = 0x160,
     OMNI_HERO_FLAT_SPEED = 0x164,
     OMNI_HERO_FORWARD_SPEED = 0x168,
+    /* On the Swingshot's line, his lean along the rope in his own frame, radians (from the 1.2.413 probe against his
+     * place under the swing point): +0x90 = minus his lean to his left, +0x94 = his lean forward; +0xA0 / +0xA4
+     * their change a tick. The game carries them on as he swings, so a facing changed by the mod leaves them off. */
+    OMNI_HERO_ROPE_LEAN_SIDE = 0x90,
+    OMNI_HERO_ROPE_LEAN_FORWARD = 0x94,
+    OMNI_HERO_ROPE_LEAN_SIDE_RATE = 0xA0,
+    OMNI_HERO_ROPE_LEAN_FORWARD_RATE = 0xA4,
+    OMNI_HERO_ROPE_LENGTH = 0x9A4,     /* on the Swingshot's line: the rope's length, reeled in to 7 (1.2.413 probe) */
     OMNI_HERO_STICK_DIR = 0x170,      /* the stick's direction in the world */
     OMNI_HERO_MOVE_YAW = 0x180,       /* the way the stick asks him to go */
     OMNI_HERO_YAW_RATE = 0x184,
@@ -134,6 +142,7 @@ enum {
 /* ======== The first pad (g_controller_state) ======== */
 enum {
     OMNI_PAD_ANALOG = 0x100,
+    OMNI_PAD_MOVE_STICK = 0x108,      /* the movement (left) stick as the game read it: x, y (-1..1) */
     OMNI_PAD_PRESS_LOCK = 0x18C,
     OMNI_PAD_HIST_IDX = 0x18E,        /* the press history: next slot... */
     OMNI_PAD_HIST_COUNT = 0x190,      /* ...entries in it... */
@@ -149,9 +158,60 @@ enum {
     OMNI_PAD_RAW_RELEASED = 0x1B8,
     OMNI_PAD_PREV_RAW_HELD = 0x1BC,
     OMNI_PAD_HELD_UNMASKED = 0x1C0,
+    OMNI_PAD_PRESSED_UNMASKED = 0x1C4, /* the presses the menus read (rac1-decomp structs/pad.h pressed_unmasked) */
     OMNI_PAD_MODE = 0x1CC,           /* 2 while the quick select masks gameplay input */
     OMNI_PAD_LATCHED = 0x348,
 };
+
+/* ======== The menus (rac1-decomp structs/menu.h; the menu system is addresses.h menu_system) ======== */
+enum {
+    OMNI_MENU_PAGE = 0x04,            /* in the menu system: the page shown (0 while one changes) */
+    OMNI_PAGE_FOCUS = 0x40,           /* in a page: the widget with the focus */
+    OMNI_PAGE_PENDING = 0x80,         /* in a page: the widget asked to take the focus, which it does after this
+                                         tick's widget updates (update_menu_system), 0 none */
+    OMNI_PAGE_WIDGETS = 0x44,         /* in a page: its widgets, OMNI_PAGE_WIDGET_COUNT pointers, 0 for none */
+    OMNI_PAGE_WIDGET_COUNT = 14,
+    OMNI_PAGE_SIZE = 0x88,           /* a whole page (MenuPage) */
+    OMNI_WIDGET_SIZE = 0x48,         /* a widget as far as the mod reads it (a list's fields end at +0x44) */
+    OMNI_WIDGET_UPDATE = 0x00,        /* in a widget: its update function (a game address) */
+    OMNI_WIDGET_DRAW = 0x04,          /* its draw function */
+    OMNI_WIDGET_MOBY = 0x14,          /* in a widget: its menu moby (the menu sounds play on it; +0x78 its panel) */
+    OMNI_WIDGET_RECT = 0x18,          /* s32 x4: x, y, width, height on the game's 2D screen (512 x 416) */
+    OMNI_GRID_FLAGS = 0x30,           /* in an item grid widget (MenuItemGridData, draw_menu_item_grid): G1_GRID_* */
+    OMNI_GRID_MARGINS = 0x34,         /* f32 x2: left and top margin, in its panel's units */
+    OMNI_GRID_SELECTED = 0x3C,        /* s32: the highlighted cell, row * cols + column */
+    OMNI_GRID_ROWS = 0x40,
+    OMNI_GRID_COLS = 0x44,
+    OMNI_PANEL_SIZE = 0x40,           /* in a menu moby's panel (moby +0x78, PanelMobyPvars): f32 width, height */
+};
+/* A menu text list (update_menu_entry_actions; its widget data from +0x30). */
+enum {
+    OMNI_LIST_FLAGS = 0x30,           /* s32: G1_LIST_* */
+    OMNI_LIST_ITEMS = 0x34,           /* its rows: OMNI_LIST_ITEM_SIZE bytes each, a text of 0 ends them */
+    OMNI_LIST_SELECTED = 0x40,        /* s32: the highlighted row */
+    OMNI_LIST_ITEM_SIZE = 12,
+    OMNI_LIST_ITEM_TEXT = 0x0,        /* s16 */
+    OMNI_LIST_ITEM_ACTION = 0x2,      /* s16: what Cross does, 0 nothing (drawn grey unless the list has no highlight) */
+    OMNI_LIST_ITEM_SUBTEXT = 0x8,     /* s16: a second line under it, 0 none */
+    OMNI_LIST_ITEM_FADE = 0xA,        /* s16: how long it is lit (the list's update counts it up while it is the
+                                         focused list's highlighted row, else down); its colour fades with it */
+};
+/* A list of things on or off (update_menu_option_list, DrawCheatsMenu) or of settings (update_menu_choice_list,
+   draw_menu_choice_list): the same layout, rows of different sizes. */
+enum {
+    OMNI_SETTINGS_ITEMS = 0x34,       /* its rows; a text (s32 +0) of 0 ends them */
+    OMNI_SETTINGS_SELECTED = 0x38,    /* s32: the highlighted row (drawn in the selected colour; no fade) */
+    OMNI_TOGGLE_ITEM_SIZE = 0x14,     /* MenuOption: text, flag, on text, off text, flags */
+    OMNI_SETTING_ITEM_SIZE = 0x18,    /* MenuChoice: text, value, four value texts */
+    OMNI_SETTINGS_MOST_ROWS = 32,
+};
+#define G1_LIST_NO_HIGHLIGHT 0x2      /* every row in the plain colour (render_localized_ui_entry_list, draw_menu_text_list) */
+#define G1_LIST_LARGE_FONT 0x4
+#define G1_LIST_SMALL_FONT 0x8        /* wins over the large font */
+#define G1_LIST_FIXED_ROWS 0x10       /* rows as high as the font, not spread over the panel */
+#define G1_GRID_FIXED_ROWS 0x2        /* an item grid's rows a fixed step apart (draw_menu_item_grid) */
+#define G1_GRID_NO_FRAME 0x20         /* an item grid never shows its equipped item's picture (frame + 1); PAL's weapons
+                                         (0x1CF1D8) and hand gadgets (0x1CEE00) grids have it */
 
 /* Button bits in those copies. */
 enum {
@@ -163,7 +223,15 @@ enum {
     OMNI_PAD_CIRCLE = 0x0020,
     OMNI_PAD_CROSS = 0x0040,
     OMNI_PAD_SQUARE = 0x0080,
-    OMNI_PAD_MARK = 0x0600,           /* bits the game never sets: the mod's own marks */
+    OMNI_PAD_SELECT = 0x0100,         /* the report's byte 0, as the game reads it: */
+    OMNI_PAD_L3 = 0x0200,
+    OMNI_PAD_R3 = 0x0400,
+    OMNI_PAD_START = 0x0800,          /* then the d-pad: */
+    OMNI_PAD_UP = 0x1000,
+    OMNI_PAD_RIGHT = 0x2000,
+    OMNI_PAD_DOWN = 0x4000,
+    OMNI_PAD_LEFT = 0x8000,
+    OMNI_PAD_MARK = OMNI_PAD_L3 | OMNI_PAD_R3,  /* held together: the test simulator's mark (it has no keyboard) */
     OMNI_PAD_FLICK = 0x10000,
 };
 
@@ -179,6 +247,10 @@ enum {
     G1_BUTTON_CROUCH = OMNI_PAD_R1,           /* the one the mod presses for him (the flip's crouch high jump) */
     G1_BUTTONS_CROUCH = OMNI_PAD_R1 | OMNI_PAD_R2,  /* the game crouches on either */
     G1_BUTTONS_LOOK = OMNI_PAD_L1 | OMNI_PAD_L2,    /* first-person look while held */
+    G1_BUTTON_LOOK = OMNI_PAD_L1,             /* the look button keys press (the other is Strafe's) */
+    /* The map: opens on a press of either (pad pressed +0x1A4 & 0x500: main program 0x205C8C and 0x1F110C,
+     * level 00's copies 0x2479DC and 0x1F495C). Swap side (bindings.h) takes the second while it is on. */
+    G1_BUTTONS_MAP = OMNI_PAD_SELECT | OMNI_PAD_R3,
 };
 
 /* ======== Mobys, their classes and animation sequences ======== */
@@ -193,6 +265,8 @@ enum {
     OMNI_MOBY_PITCH = 0x44,           /* f32: its turn's pitch (the turn's angles start at +0x40) */
     OMNI_MOBY_ROWS = 0xC0,            /* f32 3 rows of 4: its turn as rows (forward, side, up), as drawn (the flight's tumble writes them) */
     OMNI_MOBY_STATE = 0x20,           /* u8; 0xFD and 0xFE: deleted */
+    OMNI_MOBY_DRAWN = 0x31,           /* u8: drawn last frame, 0 not (the R.Y.N.O.'s aim pick wants it, L00 0x2CD888;
+                                         the Swingshot's ranks one without it lower: G1_SWING_TARGET_RANK) */
     OMNI_MOBY_FLAGS = 0x34,           /* u16; the bits are in weapons.h (G1_MOBY_FLAG_*) */
     OMNI_MOBY_DATA = 0x78,            /* its own variables */
     OMNI_MOBY_OCLASS = 0xA6,          /* s16: what kind of object it is */
@@ -216,6 +290,8 @@ enum {
     OMNI_MOBY_ANIM_RATE = 0x5C,       /* f32: +0x54's step a tick (1 / blend ticks while blending) */
     OMNI_MOBY_SEQ_CUES = 0x7E,        /* u8: the sequence blended from's OMNI_SEQ_TRIGGER_COUNT (0 for a snapshot) */
     OMNI_CLASS_JOINTS = 0x08,         /* u8 */
+    OMNI_CLASS_SOUND_COUNT = 0x0D,    /* u8: its sound table's entries (Moby_PlaySound 0x22ED80 refuses more) */
+    OMNI_CLASS_SOUNDS = 0x28,         /* its sound table, 0x20 an entry */
     OMNI_CLASS_SCALE = 0x24,          /* f32: its mobys' full size */
     OMNI_CLASS_COMMON = 0x18,         /* rest translations and parent words, 0x10 a joint */
     OMNI_CLASS_KIND = 0x46,           /* s16: its category (G1_CLASS_KIND_* in weapons.h) */
@@ -253,12 +329,13 @@ enum {
     OMNI_GLOVE_BOMB = 0x50,           /* in the Bomb Glove's variables: the bomb it holds (Moby192Update 0x2C3AD8) */
 };
 
-/* ======== The follow camera and the body's pose springs ======== */
+/* ======== The Active Camera (Vanilla) and the body's pose springs ======== */
 enum {
     OMNI_CAMERA_VARS = 0x70,
     OMNI_CAMERA_TURN_FLAGS = 0x1B8,   /* in the variables: 1 stops the stick turning, 2 pitching */
     OMNI_CAMERA_ORBIT = 0x130,
-    OMNI_CAMERA_KIND = 0x86,
+    OMNI_CAMERA_KIND = 0x86,          /* s16: which camera the game runs: 0 its follow camera; others its own (the
+                                         owner's 1.2.398 log: 5 fixed angles / elevator, 7 the Swingshot, 8 hoverboard) */
     /* In gCameraLvl (addresses.h game_camera): its pitch and yaw (camera_yaw is this yaw). */
     OMNI_GAME_CAMERA_EYE = 0x140,   /* f32 x3: the game camera's place (gCameraLvl) */
     OMNI_GAME_CAMERA_PITCH = 0x154,

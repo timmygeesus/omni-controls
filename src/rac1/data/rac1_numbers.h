@@ -12,6 +12,20 @@
 #ifndef OMNI_RAC1_NUMBERS_H
 #define OMNI_RAC1_NUMBERS_H
 
+/* ======== The pad's sticks (Pad_ProcessReport, ELF 0x2182B0) ======== */
+
+/* Each stick axis is read on its own from its report byte b: a = |b - G1_STICK_MIDDLE|; under
+ * G1_STICK_DEAD it is 0, else (a - G1_STICK_DEAD) / G1_STICK_RANGE, at most 1, minus when b is under
+ * the middle. So the game expects a square gate: a stick only 0.71 out on both axes (a circle's
+ * diagonal) reads as 0.55 each. */
+#define G1_STICK_MIDDLE 127
+#define G1_STICK_DEAD 48
+#define G1_STICK_RANGE 76
+
+/* The Swingshot's rope reels in to this length after a grab (hero +0x9A4; the owner's swing logs, 1.2.413-1.2.432:
+   7.00 on every swing point met). */
+#define G1_SWING_ROPE_REELED 7.0f
+
 /* ======== Running and stopping (hero_update_movement, hero_update_transitions) ======== */
 
 #define G1_RUN_BRAKE 8.5f          /* the run's slow-down step */
@@ -39,6 +53,47 @@
 #define G1_GLOVE_HELD_FIRE_UNTIL 17
 /* The sound index an empty glove (and gun) clicks with, on the item in hand (L00 0x2291A0, 0x228F98). */
 #define G1_GLOVE_EMPTY_SOUND 0   /* the game's "fire pressed" window for an item (pad_pressed_within, L00 0x229040) */
+/* The menus' sounds: entries of the sound table of class G1_CLASS_MENU_SOUNDS, whose mobys the pause menu makes when
+   it opens (L00 0x2776FC) and plays them on (L00 0x278A44 and on): their index in it, and the flags the menus play
+   them with. */
+#define G1_CLASS_MENU_SOUNDS 1138
+#define G1_MENU_SOUND_SELECT 0
+#define G1_MENU_SOUND_CURSOR 1           /* the cursor moving down a list */
+#define G1_MENU_SOUND_DENIED 2
+#define G1_MENU_SOUND_OPEN 3
+#define G1_MENU_SOUND_PAGE 4
+#define G1_MENU_SOUND_FLAGS 17
+/* The game's 2D screen, in its own pixels: what menu widgets' rectangles (memory.h OMNI_WIDGET_RECT) are measured
+   in, and what OpenRAC's pointer (openrac_input pointer_x, pointer_y, 0..1) maps onto. */
+#define G1_SCREEN_2D_WIDTH 512.0f
+#define G1_SCREEN_2D_HEIGHT 416.0f
+/* The game mode word (addresses.h cinematic_mode with a level, boot_mode without): the pause or main menu. */
+#define G1_GAME_MODE_MENU 3
+/* A menu text list's font heights, in 2D pixels (render_localized_ui_entry_list): G1_LIST_LARGE_FONT, _SMALL_FONT,
+   else the normal one; a fixed row is the font and this much. */
+#define G1_LIST_FONT_LARGE 14
+#define G1_LIST_FONT_SMALL 10
+#define G1_LIST_FONT_NORMAL 12
+#define G1_LIST_FIXED_ROW_GAP 3
+/* A list row's fade fully lit (update_menu_entry_actions' cap): fade_menu_color gives the highlight colour. */
+#define G1_LIST_FADE_FULL 32000
+/* An action that makes a row drawn in its fade's colour, not grey (any but 0; a list the mod lights for show only). */
+#define G1_LIST_ACTION_SHOWN 1
+/* The prompts that only say what Cross chooses (all_text ids, PAL and NTSC): a click chooses, so the mouse drops
+   them (menu_list.cpp, menu_prompt_mouse_exit_only). */
+#define G1_TEXT_PROMPT_TOGGLE 0x4EDF
+#define G1_TEXT_PROMPT_EQUIP 0x4EEC
+#define G1_TEXT_PROMPT_SELECT 0x4F05
+#define G1_TEXT_PROMPT_SELECT_FILE 0x4F27
+/* The memory card's save list (draw_save_slot_list): G1_SAVE_SLOTS boxes from the top, each G1_SAVE_SLOT_HEIGHT high
+   (its highlight frame), one every G1_SAVE_SLOT_BODY plus the gap (50 Hz or 60 Hz), in 2D pixels. */
+#define G1_SAVE_SLOTS 5
+#define G1_SAVE_SLOT_HEIGHT 56
+#define G1_SAVE_SLOT_BODY 48
+#define G1_SAVE_SLOT_GAP_50HZ 36
+#define G1_SAVE_SLOT_GAP_60HZ 27
+/* An item grid's fixed row step: an icon's height and this much (draw_menu_item_grid, G1_GRID_FIXED_ROWS). */
+#define G1_GRID_FIXED_ROW_GAP 0.15f
 #define G1_RUN_JUMP_WINDOW 9             /* X remembered this many ticks while running */
 #define G1_IDLE_JUMP_WINDOW 7            /* ...while standing */
 #define G1_RUN_JUMP_AIR_TICKS 4          /* X still jumps this long after running off an edge */
@@ -113,7 +168,7 @@
 #define G1_REC3_JUMP 87
 #define G1_REC3_EXIT 91
 
-/* ======== The follow camera (follow_camera_turn_and_pitch, follow_camera_orbit) ======== */
+/* ======== The Active Camera (Vanilla) (follow_camera_turn_and_pitch, follow_camera_orbit) ======== */
 
 /* The yaw a tick at full right stick for each camera speed option, in radians (1.0, 1.3 and 1.6
  * degrees; level data, follow_camera_yaw_rate_table). The game doesn't stretch these on PAL. */
@@ -170,7 +225,10 @@ enum {
     G1_STATE_ITEM_BUTTON_RELEASE_WAIT = 0x17,
     G1_STATE_LOOK_RELEASE_WAIT = 0x1E,
     G1_STATE_STANDING_GLOVE_THROW = 0x23,
-    G1_STATE_ITEM_RELEASE_FALL = 0x2D,
+    G1_STATE_GRAPPLE_FIRED = 0x24,         /* the Swingshot fired at a grapple point, before the pull (log 1.2.398: ~33 ticks) */
+    G1_STATE_GRAPPLE_PULL = 0x25,          /* ...pulled to it (then 6, the fall) */
+    G1_STATE_SWINGSHOT_LINE = 0x2C,        /* on the Swingshot's line (the owner's 1.2.396 log: 0xE -> 0x2C on catching it) */
+    G1_STATE_ITEM_RELEASE_FALL = 0x2D,     /* also mid-swing on the Swingshot's line (0x2C <-> 0x2D; ends in 0, 8) */
     G1_STATE_MAGNET_WALK = 0x3F,           /* Magneboots */
     G1_STATE_MAGNET_WRENCH = 0x70,
     G1_STATE_MAGNET_HOP = 0x71,
@@ -178,18 +236,38 @@ enum {
     G1_STATE_OWN_STRAFE = 0x81,
 };
 
+/* The Swingshot item (class 208, SwingshotUpdate L00 0x2C74B8): its own state (moby +0x20) while it grapples.
+ * The hook (class 209, item vars +0x14) is moved by it, 24/s (48/s with him over 2 above the ground). */
+#define G1_CLASS_SWINGSHOT 208
+#define G1_GRAPPLE_FIRE_SEQ 0x2F  /* his animation entering 0x24 (HeroStartAnim(0x2F, 2, 5 ticks), L00 0x22428C) */
+#define G1_GRAPPLE_FIRE_LOOP_FIRST 10  /* ...its loop keys while in 0x24 (L00 0x232E60(10, 14) at the entry): the arm up */
+#define G1_GRAPPLE_FIRE_LOOP_LAST 14
+#define G1_ITEM_SWINGSHOT 12  /* its item id (hero +0x10B8; 0x24's transition tests it) */
+enum {
+    G1_ROPE_FLYING = 2,      /* the hook flies to the grapple target (hero in 0x24) */
+    G1_ROPE_ARRIVED = 3,     /* ...it reached it */
+    G1_ROPE_TIGHTENING = 4,  /* ...the rope tightens (~5 ticks); then, the button held, he is put in 0x25 */
+    G1_ROPE_PULLING = 5,     /* ...while he is pulled */
+};
+
 /* Control modes (hero +0x208C) that count as on foot. */
 enum {
     G1_MODE_IDLE = 0x0,
     G1_MODE_RUN = 0x1,
     G1_MODE_FALL = 0x2,
+    G1_MODE_LEDGE = 0x3,  /* hanging on and shimmying along a ledge, state 0x18 (the owner's 1.2.398 log; not on foot) */
     G1_MODE_JUMP = 0x4,
     G1_MODE_LAND = 0x5,
     G1_MODE_ATTACK = 0x6,
     G1_MODE_HURT = 0x7, /* every hit's state (0x16, 0x46, 0x56, 0x5D, 0x75, 0x76) sets it on entry (L00 0x223550) */
     G1_MODE_ITEM_RELEASE_WAIT = 0x8,
     G1_MODE_CROUCH = 0xC,
+    G1_MODE_GRAPPLE = 0xD, /* the Swingshot pulling him to a grapple point (not on foot) */
+    G1_MODE_SWING = 0xE,   /* the Swingshot swinging him on a swing point (not on foot) */
     G1_MODE_GRIND = 0xF,
+    G1_MODE_SWIM_UNDER = 0x11,  /* swimming under water, state 0x33 (the owner's 1.2.398 log; not on foot) */
+    G1_MODE_SWIM = 0x12,        /* swimming on the surface, state 0x37 (the same) */
+    G1_MODE_DEATH = 0x14,       /* dying, state 0x3D (the same) */
 };
 
 #endif /* OMNI_RAC1_NUMBERS_H */
