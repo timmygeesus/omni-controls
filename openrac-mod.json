@@ -2,9 +2,9 @@
   "format": 2,
   "id": "omni-controls",
   "name": "Omni Controls",
-  "version": "1.2.300",
+  "version": "1.2.500",
   "author": "Omni Controls",
-  "description": "Controls between the classic and the modern games. Presets: Vanilla Plus, the original game made responsive: UYA's movement, jumps, wrench and camera, L2 strafing and strafe flips, kept momentum and quicker weapons. Modern, adds the lock strafe camera, crosshairs, R2 to shoot, quick wrench throws, the R1 combo button and sprint, and the modified Bomb Glove and Suck Cannon. Every toggle can also be set on its own.",
+  "description": "Controls between the classic and the modern games. Vanilla Plus: movement, jumps and wrench as seen in Up Your Arsenal, with snappier controls. Modern: adds a free camera, aiming, crosshairs and reworked weapons.",
   "license": "GPL-3.0-or-later",
   "api": "1.12",
   "multiplayer": "input",
@@ -17,7 +17,7 @@
   "conflicts": [
     {
       "id": "lock-strafe",
-      "reason": "both strafe on L2 and R2"
+      "reason": "both add strafing"
     },
     {
       "id": "rac1-no-crouch",
@@ -56,174 +56,145 @@
     "rac1.fx.world_quad.draw",
     "rac1.weapon.blaster.pick_target",
     "rac1.weapon.ryno.pick_target",
-    "rac1.weapon.gold_devastator.pick_target"
+    "rac1.weapon.gold_devastator.pick_target",
+    "rac1.menu.item_grid.update",
+    "rac1.menu.item_grid.draw",
+    "rac1.menu.quick_select.draw"
   ],
   "settings": [
     {
-      "key": "uya_movement",
-      "name": "UYA movement",
-      "type": "bool",
-      "default": true,
-      "section": "Vanilla Plus",
-      "description": "UYA's running, air control, stick push and air steering. Off: as the first game."
-    },
-    {
-      "key": "uya_jump_height",
-      "name": "UYA jump height",
+      "key": "play_style",
+      "name": "Style",
       "type": "choice",
-      "default": "heli",
-      "section": "Vanilla Plus",
-      "description": "UYA's jumps: they leave the ground at once, a tap of X while running goes as high as standing, a held X goes a little higher, and the double jump pushes up as hard as with the Heli-Pack. After the Heli-Pack (default): the first game's jumps until you unlock the Heli-Pack, then UYA's whichever pack you wear, so the game's progression is kept. From the start: UYA's from the beginning (some early gaps and ledges may become easier). Off: the first game's jumps exactly.",
+      "default": "modern",
+      "section": "Style",
+      "description": "Vanilla: the original game. Vanilla Plus: movement, jumps and wrench as seen in Up Your Arsenal, with snappier controls. Modern: adds a free camera, aiming and crosshairs.",
       "choices": [
         {
-          "value": "off",
-          "name": "Off"
+          "value": "vanilla",
+          "name": "Vanilla"
         },
         {
-          "value": "always",
-          "name": "From the start"
+          "value": "vanilla_plus",
+          "name": "Vanilla Plus"
         },
         {
-          "value": "heli",
-          "name": "After the Heli-Pack"
+          "value": "modern",
+          "name": "Modern"
         }
       ]
     },
     {
-      "key": "uya_wrench",
-      "name": "UYA wrench",
-      "type": "bool",
-      "default": true,
-      "section": "Vanilla Plus",
-      "description": "On: UYA's quicker wrench combos (the next hit starts sooner when you mash Square), and its timing for remembered presses and the hyper-strike. Off: the first game's wrench timing. Damage is the same either way."
+      "key": "strafing",
+      "name": "Strafe",
+      "type": "choice",
+      "default": "hold",
+      "section": "Controls",
+      "description": "Hold Strafe to strafe and aim, or press it once to start and again to stop.",
+      "choices": [
+        {
+          "value": "hold",
+          "name": "Hold"
+        },
+        {
+          "value": "toggle",
+          "name": "Toggle"
+        }
+      ]
     },
     {
-      "key": "uya_camera",
-      "name": "UYA camera",
-      "type": "bool",
-      "default": true,
-      "section": "Vanilla Plus",
-      "description": "On: UYA's camera feel: turn speed (172 degrees a second on the default camera speed), the right stick's smoothing, how the up/down tilt moves and eases back, how the camera trails behind Ratchet, and its recentring after sharp turns. Off: the first game's camera tuning."
+      "key": "camera_mode",
+      "name": "Camera",
+      "type": "choice",
+      "default": "modern",
+      "section": "Camera",
+      "description": "Classic: the original camera. Modern: a free camera that follows you. Passive: a free camera that moves only when you move it.",
+      "choices": [
+        {
+          "value": "classic",
+          "name": "Classic"
+        },
+        {
+          "value": "modern",
+          "name": "Modern"
+        },
+        {
+          "value": "passive",
+          "name": "Passive"
+        }
+      ]
     },
     {
-      "key": "uya_strafe",
-      "name": "Strafing (L2)",
-      "type": "bool",
-      "default": true,
-      "section": "Vanilla Plus",
-      "description": "Hold L2 to strafe as in UYA, the hips twisting walking backwards too. Off: as the first game (L2 and L1 look around)."
+      "key": "camera_speed",
+      "name": "Camera speed (%)",
+      "type": "int",
+      "default": 100,
+      "min": 25,
+      "max": 200,
+      "section": "Camera",
+      "description": "How fast the stick turns the camera."
     },
     {
-      "key": "flips",
-      "name": "UYA strafe flips",
+      "key": "aim_speed",
+      "name": "Aiming speed (%)",
+      "type": "int",
+      "default": 100,
+      "min": 25,
+      "max": 200,
+      "section": "Camera",
+      "description": "How fast the stick turns the camera while aiming."
+    },
+    {
+      "key": "camera_side",
+      "name": "Aiming view",
+      "type": "choice",
+      "default": "left_right",
+      "section": "Camera",
+      "description": "Where the camera sits while aiming (Modern style).",
+      "choices": [
+        {
+          "value": "centred",
+          "name": "Centred"
+        },
+        {
+          "value": "left_right",
+          "name": "Over the shoulder"
+        }
+      ]
+    },
+    {
+      "key": "aim_mouse_sensitivity",
+      "name": "Mouse sensitivity (%)",
+      "type": "int",
+      "default": 100,
+      "min": 0,
+      "max": 300,
+      "section": "Mouse",
+      "description": "How fast the mouse turns the camera. 0: the mouse doesn't turn it."
+    },
+    {
+      "key": "aim_mouse_invert",
+      "name": "Invert mouse",
       "type": "bool",
       "default": false,
-      "section": "Vanilla Plus",
-      "description": "The strafe flip behaviour and animations seen in UYA: X while strafing flips him the way the stick points. Needs Strafing (L2). Off: as the first game."
-    },
-    {
-      "key": "keep_momentum",
-      "name": "Momentum kept in jumps",
-      "type": "bool",
-      "default": true,
-      "section": "Vanilla Plus",
-      "description": "A custom improvement, not from UYA: Ratchet keeps his running speed into and out of jumps. It doesn't change the game's challenge, but makes getting around substantially more satisfying. Off: as the first game."
-    },
-    {
-      "key": "firing_fixes",
-      "name": "More responsive firing",
-      "type": "bool",
-      "default": true,
-      "section": "Vanilla Plus",
-      "description": "No camera lock or slow turning while firing (Pyrocitor, Suck Cannon), you can double jump while holding fire, the Bomb Glove throws in the double jump, and pushing the stick ends a standing Bomb Glove throw once the bomb is away. Off: as the first game."
-    },
-    {
-      "key": "gloves_throw_at_once",
-      "name": "Gloves throw instantly",
-      "type": "bool",
-      "default": true,
-      "section": "Vanilla Plus",
-      "description": "The Bomb Glove, Mine Glove, Decoy Glove and Glove of Doom let go the moment you press fire, standing or moving, as the wrench throw does. The throwing animation is unchanged. Off: they let go partway through the animation, as in the original game."
-    },
-    {
-      "key": "gloves_no_classic_lock",
-      "name": "Bomb Glove: no vanilla auto-aim",
-      "type": "bool",
-      "default": true,
-      "section": "Vanilla Plus",
-      "description": "Turns off the original game's own auto-aim for the Bomb Glove: outside the Lock strafe camera it no longer picks a nearby enemy, turns Ratchet to face it and throws at it; the bomb goes straight ahead where he faces, at its usual distance. The other gloves never picked one. The mod's own auto-aim (Auto-aim on the crosshair's enemy) is separate."
-    },
-    {
-      "key": "quick_select_time_freeze",
-      "name": "Quick Select Time Freeze",
-      "type": "bool",
-      "default": true,
-      "section": "Vanilla Plus",
-      "description": "Hold Triangle to open the Quick Select and the world stands still: enemies, shots, Ratchet, the camera and sound effects (the music plays on). Tapping or double tapping Triangle still swaps weapons without stopping anything. While it opens and closes Ratchet keeps moving the way he was, holding L2 keeps the strafe, its camera and the crosshair, and as soon as Triangle is let go he follows the stick again (let go, he stops at once). Off: the mod leaves the Quick Select exactly as the game has it, so other Quick Select mods can be used."
-    },
-    {
-      "key": "pause_classic_hyperstrike_turn",
-      "name": "Pause Classic turning during hyperstrikes",
-      "type": "bool",
-      "default": true,
-      "section": "Vanilla Plus",
-      "description": "Briefly pauses horizontal right-stick turning during Classic hyperstrikes and eases it back in after the attack, to prevent the sideways camera sweep."
-    },
-    {
-      "key": "fix_double_glove_throw_sound",
-      "name": "Fix double throw sound",
-      "type": "bool",
-      "default": true,
-      "section": "Vanilla Plus",
-      "description": "Plays the throw sound once when throwing from a standstill with the Bomb Glove, Mine Glove, Glove of Doom or Decoy Glove."
-    },
-    {
-      "key": "fix_glove_empty_sound",
-      "name": "Fix repeated empty sound",
-      "type": "bool",
-      "default": true,
-      "section": "Vanilla Plus",
-      "description": "Plays the out-of-ammo click once per press with the Bomb Glove, Mine Glove, Glove of Doom, Drone Device or Decoy Glove, waiting for each click to end before the next, as with the other weapons."
-    },
-    {
-      "key": "uya_lock_strafe",
-      "name": "Lock strafe camera",
-      "type": "bool",
-      "default": true,
-      "section": "Modern",
-      "description": "While strafing with L2, the camera locks behind Ratchet as in UYA, with a modern stick, staying level through high jumps, and the guns aim up and down at the screen's middle. Needs Strafing (L2). Off: the game's camera while strafing."
+      "section": "Mouse",
+      "description": "Moving the mouse up looks down."
     },
     {
       "key": "lock_camera",
-      "name": "Crosshairs when strafing",
+      "name": "Crosshairs",
       "type": "bool",
       "default": true,
-      "section": "Modern",
-      "description": "A crosshair in the middle of the screen while strafing with L2, for the guns and gadgets that suit one (the Blaster's where the game has none; none for the gloves, Morph-o-Ray, Walloper and Drone Device), with either camera (the traditional strafe or the lock strafe camera), and the guns aim up and down at it. Needs Strafing (L2)."
-    },
-    {
-      "key": "crosshair_grow",
-      "name": "Crosshair grow and shrink (L2)",
-      "type": "bool",
-      "default": true,
-      "section": "Modern",
-      "description": "The strafing crosshair grows from small to full size over a moment when L2 is pressed, and shrinks away the same way when L2 is let go, instead of popping in and out. Changing weapons while strafing keeps its size. A picture only: aiming is unchanged. Needs Crosshairs when strafing."
-    },
-    {
-      "key": "crosshair_enemy_colour",
-      "name": "Crosshair turns red on enemies",
-      "type": "bool",
-      "default": true,
-      "section": "Modern",
-      "description": "The strafing crosshair is grey, and turns the Blaster's red while it is on an enemy your weapon can reach (never crates or other objects), and back to grey the moment it leaves. Every weapon's crosshair uses the same grey and red; the Swingshot's turns red whenever the game would put its green marker on a swing or grapple point in first person. The green lock-on markers are unchanged. A picture only: aiming is unchanged. Needs Crosshairs when strafing."
+      "section": "Aiming",
+      "description": "A crosshair while aiming (Modern style)."
     },
     {
       "key": "target_reticles",
       "name": "Target reticles",
       "type": "choice",
       "default": "shown",
-      "section": "Modern",
-      "description": "The green reticles weapons put on the enemy they lock onto (Blaster, Devastator, R.Y.N.O.). Shown: as the first game. Hidden: the weapons still lock on and aim for you, only the reticles are gone (with Auto-aim on the crosshair's enemy on, hidden means no homing at all: nothing homes without a reticle). Off: no lock-on at all and no reticles; shots go where you aim. Drones and the Glove of Doom still find enemies themselves.",
+      "section": "Aiming",
+      "description": "The green markers on locked-on enemies. Hidden: lock-on kept, no markers. Off: no lock-on.",
       "choices": [
         {
           "value": "shown",
@@ -240,158 +211,97 @@
       ]
     },
     {
-      "key": "crosshair_targeting",
-      "name": "Auto-aim on the crosshair's enemy",
-      "type": "bool",
-      "default": true,
-      "section": "Modern",
-      "description": "In the Lock strafe camera (L2 held), the Blaster's auto-aim, the Devastator's lock-on and the Suck Cannon's homing (it gets the Blaster's green reticle) take only the enemy your crosshair is on, within the weapon's reach (the same test that turns the crosshair red), never crates and never a target the weapon picks itself. Off the enemy, shots go where the crosshair is. Each gets the same green reticle on that enemy while the crosshair is on it (the Devastator with its own spinning picture), and loses it when the crosshair leaves. The green reticles follow the same target (Target reticles decides whether they show; Off turns the lock-on off). Nothing homes without a green reticle on its target: the Devastator without L2 (third person) fires straight, and Gold Devastator missiles pick no new targets of their own. Other weapons are unchanged. Needs the Lock strafe camera."
-    },
-    {
-      "key": "r2_shoot",
-      "name": "R2 shoots",
-      "type": "bool",
-      "default": true,
-      "section": "Modern",
-      "description": "R2 fires your weapon or uses your gadget (Circle still works too)."
-    },
-    {
-      "key": "quick_throw",
-      "name": "L2 + Square wrench throw",
-      "type": "bool",
-      "default": true,
-      "section": "Modern",
-      "description": "Inspired by the modern Ratchet & Clank games: while strafing with L2, Square throws the wrench at the crosshair without stopping, his top half swinging while his legs keep going. Needs Strafing (L2). Off: as the first game."
-    },
-    {
-      "key": "r1_button",
-      "name": "R1 button",
-      "type": "choice",
-      "default": "combo",
-      "section": "Modern",
-      "description": "Crouch: as the first game. Pack jump (crouch disabled), inspired by the modern Ratchet & Clank games: R1 alone does the Heli-Pack or Thruster-Pack long jump (running) or high jump (standing). Combo button (crouch disabled), inspired by A Crack in Time's wrench throw and the modern titles: R1 + Square immediately throws the wrench straight ahead. Ratchet plays the original crouch throw and catch. Throws started while moving play the arm motion over his normal running pose. Moving blends into his normal movement or R1 sprint pose while the wrench is out. R1 + X does the pack's long or high jump.",
-      "choices": [
-        {
-          "value": "crouch",
-          "name": "Crouch"
-        },
-        {
-          "value": "pack_jump",
-          "name": "Pack jump (crouch disabled)"
-        },
-        {
-          "value": "combo",
-          "name": "Combo button (crouch disabled)"
-        }
-      ]
-    },
-    {
-      "key": "r1_sprint",
-      "name": "R1 sprint",
-      "type": "bool",
-      "default": true,
-      "section": "Modern",
-      "description": "Hold R1 while running to run faster (with momentum kept, your jumps carry the extra speed). Only with the R1 button set to Pack jump or Combo button. Not while strafing or on Magneboots ground."
-    },
-    {
-      "key": "gloves_aim_camera",
-      "name": "Gloves aim with the aim camera",
-      "type": "bool",
-      "default": true,
-      "section": "Modern",
-      "description": "In the Lock strafe camera, the Bomb Glove, Mine Glove and Decoy Glove throw where the camera looks, at their own distances from the original game, as when aiming with L1 there. The Glove of Doom has no aimed throw and throws ahead as usual. Needs the Lock strafe camera."
-    },
-    {
       "key": "modified_bomb_glove",
       "name": "Modified Bomb Glove",
       "type": "bool",
       "default": true,
-      "section": "Modern",
-      "description": "In the Lock strafe camera, the Bomb Glove throws where the screen's middle points, up to 8.5 from Ratchet (11 gold) as in the original game, and onto an enemy within that distance aimed at or near (within 3). The bomb flies the original game's lob, homes on that enemy and goes off on the first thing it touches, and the spinning landing marker turns red when it would hit an enemy. In the classic follow camera the glove throws as in the original game but never turns toward an enemy. Needs the Lock strafe camera. Off: the glove throws as in the original game."
+      "section": "Weapons",
+      "description": "The modified weapons keep the original balance; they are reworked for the mouse and modern shooter aiming. Throws where you aim, its marker red over an enemy (Modern style)."
     },
     {
       "key": "modified_suck_cannon",
       "name": "Modified Suck Cannon",
       "type": "bool",
       "default": true,
-      "section": "Modern",
-      "description": "Enemies fired from the Suck Cannon fly where you aim (with crosshair targeting, at the enemy your crosshair is on, following it as it moves) and burst where they hit something; no homing of the game's own and no bouncing. Off: the Suck Cannon works as in the original game."
+      "section": "Weapons",
+      "description": "Fired enemies fly where you aim and burst where they hit."
     },
     {
-      "key": "suck_cannon_pull_aim",
-      "name": "Suck Cannon pulls where the camera looks",
+      "key": "ryno_modified",
+      "name": "Modified R.Y.N.O.",
       "type": "bool",
       "default": true,
-      "section": "Modern",
-      "description": "With the Lock strafe camera (strafing), the Suck Cannon pulls in enemies above or below you when the camera looks at them, not only those level with Ratchet: its pull aims up and down at the middle of the screen. Left and right, the normal follow camera and first person stay as in the original game. Needs Modified Suck Cannon and the Lock strafe camera."
+      "section": "Weapons",
+      "description": "Missiles go only at enemies you can see near the crosshair, each marked first."
+    },
+    {
+      "key": "bomb_glove_lock_on",
+      "name": "Bomb Glove lock-on",
+      "type": "bool",
+      "default": false,
+      "section": "Weapons",
+      "description": "The original auto-aim: he turns to a nearby enemy and throws at it."
     }
   ],
   "presets": [
     {
+      "id": "vanilla",
+      "name": "Vanilla",
+      "values": {
+        "play_style": "vanilla",
+        "strafing": "hold",
+        "camera_mode": "classic",
+        "camera_speed": 100,
+        "aim_speed": 100,
+        "camera_side": "centred",
+        "aim_mouse_sensitivity": 100,
+        "aim_mouse_invert": false,
+        "lock_camera": false,
+        "target_reticles": "shown",
+        "modified_bomb_glove": false,
+        "modified_suck_cannon": false,
+        "ryno_modified": false,
+        "bomb_glove_lock_on": true
+      }
+    },
+    {
       "id": "vanilla_plus",
       "name": "Vanilla Plus",
       "values": {
-        "uya_movement": true,
-        "keep_momentum": true,
-        "firing_fixes": true,
-        "quick_select_time_freeze": true,
-        "uya_wrench": true,
-        "uya_jump_height": "heli",
-        "uya_strafe": true,
-        "flips": true,
-        "uya_lock_strafe": false,
+        "play_style": "vanilla_plus",
+        "strafing": "hold",
+        "camera_mode": "classic",
+        "camera_speed": 100,
+        "aim_speed": 100,
+        "camera_side": "centred",
+        "aim_mouse_sensitivity": 100,
+        "aim_mouse_invert": false,
         "lock_camera": false,
-        "crosshair_grow": false,
-        "crosshair_enemy_colour": false,
-        "crosshair_targeting": false,
-        "uya_camera": true,
-        "pause_classic_hyperstrike_turn": true,
-        "fix_double_glove_throw_sound": true,
-        "fix_glove_empty_sound": true,
-        "r2_shoot": false,
-        "modified_suck_cannon": false,
+        "target_reticles": "shown",
         "modified_bomb_glove": false,
-        "gloves_throw_at_once": true,
-        "gloves_aim_camera": false,
-        "gloves_no_classic_lock": true,
-        "suck_cannon_pull_aim": false,
-        "quick_throw": false,
-        "r1_button": "crouch",
-        "r1_sprint": false,
-        "target_reticles": "shown"
+        "modified_suck_cannon": false,
+        "ryno_modified": false,
+        "bomb_glove_lock_on": false
       }
     },
     {
       "id": "default",
       "name": "Modern",
       "values": {
-        "uya_movement": true,
-        "keep_momentum": true,
-        "firing_fixes": true,
-        "quick_select_time_freeze": true,
-        "uya_wrench": true,
-        "uya_jump_height": "heli",
-        "uya_strafe": true,
-        "flips": false,
-        "uya_lock_strafe": true,
+        "play_style": "modern",
+        "strafing": "hold",
+        "camera_mode": "modern",
+        "camera_speed": 100,
+        "aim_speed": 100,
+        "camera_side": "left_right",
+        "aim_mouse_sensitivity": 100,
+        "aim_mouse_invert": false,
         "lock_camera": true,
-        "crosshair_grow": true,
-        "crosshair_enemy_colour": true,
-        "crosshair_targeting": true,
-        "uya_camera": true,
-        "pause_classic_hyperstrike_turn": true,
-        "fix_double_glove_throw_sound": true,
-        "fix_glove_empty_sound": true,
-        "r2_shoot": true,
-        "modified_suck_cannon": true,
+        "target_reticles": "shown",
         "modified_bomb_glove": true,
-        "gloves_throw_at_once": true,
-        "gloves_aim_camera": true,
-        "gloves_no_classic_lock": true,
-        "suck_cannon_pull_aim": true,
-        "quick_throw": true,
-        "r1_button": "combo",
-        "r1_sprint": true
+        "modified_suck_cannon": true,
+        "ryno_modified": true,
+        "bomb_glove_lock_on": false
       }
     }
   ],
