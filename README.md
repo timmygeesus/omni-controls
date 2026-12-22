@@ -1,0 +1,81 @@
+# Omni Controls
+
+An OpenRAC mod for Ratchet & Clank (PS2, PAL and NTSC-U) that brings the first game's controls closer to
+the later games, while keeping it the first game at heart. Every feature has its own setting: keep what
+you like, turn off the rest. With everything off, the game plays as vanilla.
+
+Made for a controller; keyboard and mouse work too, with their own key bindings.
+
+## What it adds
+
+**Movement**
+
+- UYA's running, turning and stopping, steering in the air, jumps that leave the ground at once, and UYA's
+  quicker crouch and crouch throw.
+- UYA's jump heights: full height from a running tap, a stronger double jump (from the start, or once you
+  have the Heli-Pack).
+- Your running speed carries into and out of jumps.
+- UYA's jump out of the water, with a double jump and a glide.
+- Steering left and right in the packs' long jumps (its own setting, in degrees; 0 off).
+- UYA's quicker wrench combos, with the same damage, and a hyper-strike out of the packs' long jumps.
+
+**Strafing and aiming**
+
+- UYA-style strafing (hold, toggle or always), with optional strafe flips.
+- An aim camera behind Ratchet, centred or over the shoulder, with crosshairs that turn red on enemies
+  and fade when out of ammo, also for the weapons with no crosshair of their own.
+- A second fire button, and full movement while firing.
+
+**Camera**
+
+- Vanilla, UYA, Modern (a free camera that follows your running) or Passive (it moves only when you move it).
+- Mouse look in the Modern, Passive and aim cameras, using OpenRAC's own mouse settings.
+
+**Ready**
+
+- Hold Ready for a half crouch you can still move in. Ready + Wrench throws the wrench at once, Ready + Jump
+  does the pack jumps, and Ready while running sprints.
+
+**Weapons**
+
+- The Blaster, Devastator, R.Y.N.O., Bomb Glove and Suck Cannon reworked for modern aiming, with the vanilla
+  balance.
+- Target reticles shown or off, and adjustable crosshair and reticle opacity (reticle opacity 0 hides them and keeps the lock-on).
+- Lock-on cones set separately for controller and mouse: how far from the crosshair a weapon picks an enemy.
+- Weapons target enemies only, or crates and buttons too if you choose.
+- The Visibomb's view glides in from the camera instead of cutting to it.
+
+## The mod's controls
+
+| Action | Controller | Keyboard and mouse |
+|---|---|---|
+| Strafe | L2 | right click |
+| Shoot | R2 | none |
+| Ready | R1 | Left Shift |
+| Swap side | R3 | middle click |
+
+## Settings
+
+Change any setting in the OpenRAC launcher, or in game in the Omni Controls tab of OpenRAC's menu, where
+changes apply at once.
+
+The Debug section's **Show lock-on** draws the lock-on cone and a ring round each enemy in reach, to help set
+the lock-on cones.
+
+Tip: turn off OpenRAC's **Responsive controls** option, or the camera overshoots slightly when a strafing
+turn stops.
+
+## Installing
+
+In the OpenRAC launcher's Mods tab, use **Add from a link** with this repository's address, or **Add a mod**
+with the zip for your system from the Releases page. Windows, Linux and Android (on Android, a controller is
+recommended: the mod has no touch buttons of its own yet).
+
+## Feedback
+
+Open an issue with bugs or ideas. OpenRAC's log helps with bug reports.
+
+## License
+
+Omni Controls is under the GPL-3.0 license (see `LICENSE`). If you'd like to build on Omni Controls, please
+contact me first by opening an issue on this repository.

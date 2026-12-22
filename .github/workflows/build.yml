@@ -1,0 +1,182 @@
+# Omni Controls: builds, tests and releases the mod (from the OpenRAC mod SDK's template workflow).
+#
+# A push to main builds and tests the Windows, Linux and Android versions and keeps the zips with the run. A version tag
+# (v1.2.3, the same as openrac-mod.json's version) also attests the zips (GitHub's signed record that they were built
+# from this source) and publishes them, with SHA256SUMS, as that version's release; the tag's message is the
+# release's text.
+#
+# Every action is pinned to a commit.
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # MinGW GCC, its runtime linked in: the game's folder has no copy of it.
+          - name: windows-x86_64
+            os: windows-2025
+            configure: >-
+              -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+              "-DCMAKE_SHARED_LINKER_FLAGS=-static -static-libgcc -static-libstdc++"
+              "-DCMAKE_EXE_LINKER_FLAGS=-static -static-libgcc -static-libstdc++"
+          # Ubuntu 22.04: a library built here needs glibc 2.35 or later, as OpenRAC's Linux game does.
+          - name: linux-x86_64
+            os: ubuntu-22.04
+          # OpenRAC's Android app (arm64), with the runner's NDK. Its tests can't run there: arm64-tests runs them.
+          - name: android-arm64
+            os: ubuntu-24.04
+            skip_tests: true
+            configure: >-
+              -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake
+              -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 -DBUILD_TESTING=OFF
+          # Tests only, no zip: the same source on a phone's kind of processor, with the NDK's kind of compiler.
+          - name: arm64-tests
+            os: ubuntu-24.04-arm
+            tests_only: true
+            configure: -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Ninja
+        run: python -m pip install ninja
+      # One fixed compiler, not whichever the runner has: the same mod from the same source, every time.
+      - name: MinGW GCC 13.2.0
+        if: runner.os == 'Windows'
+        env:
+          URL: https://github.com/niXman/mingw-builds-binaries/releases/download/13.2.0-rt_v11-rev1/x86_64-13.2.0-release-posix-seh-msvcrt-rt_v11-rev1.7z
+          SHA256: 7d3f84b17b235aa233f0fb5df9765bf79dbea950177a69ff99f8ad1d75b0aa6e
+        run: |
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/gcc.7z" "$URL"
+          echo "$SHA256 *$RUNNER_TEMP/gcc.7z" | sha256sum -c - || { sha256sum "$RUNNER_TEMP/gcc.7z"; exit 1; }
+          7z x -y -o"$RUNNER_TEMP/gcc" "$RUNNER_TEMP/gcc.7z" > /dev/null
+          cygpath -w "$RUNNER_TEMP/gcc/mingw64/bin" >> "$GITHUB_PATH"
+      - name: The SDK sdk.lock pins
+        run: echo "SDK=$(python tools/fetch_sdk.py)" >> "$GITHUB_ENV"
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release ${{ matrix.configure }}
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test
+        if: ${{ !matrix.skip_tests }}
+        run: ctest --test-dir build --output-on-failure -j 4 -E omni_hooks
+      # The built library in a stand-in game, every scenario on both discs. Its recording (tests/sim/baseline.txt) is
+      # of one early build, so here it must run to its end and give the same twice.
+      - name: Test the library in the stand-in game
+        if: ${{ !matrix.skip_tests }}
+        run: |
+          cd build
+          library=$(find . -maxdepth 1 -name '*uya_movement.dll' -o -maxdepth 1 -name '*uya_movement.so')
+          ./omni_hook_sim "./$library" > sim_1_got.txt & first=$!
+          ./omni_hook_sim "./$library" > sim_2_got.txt & second=$!
+          wait $first; wait $second
+          cmp sim_1_got.txt sim_2_got.txt
+          echo "scenarios: $(grep -c '^==== ' sim_1_got.txt), lines: $(wc -l < sim_1_got.txt)"
+      - name: What a failed test got
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tests-${{ matrix.name }}
+          path: build/*_got.txt
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Only Windows' own libraries needed
+        if: runner.os == 'Windows'
+        run: |
+          needs=$(objdump -p build/uya_movement.dll | sed -n 's/.*DLL Name: //p' | tr -d '\r')
+          echo "$needs"
+          if echo "$needs" | grep -viE '^(kernel32|msvcrt|ucrtbase|api-ms-win-crt-.*)\.dll$'; then
+            echo "::error::the mod needs a library players may not have"; exit 1
+          fi
+      # (The NDK's C++ library comes with its debug tables: 16 MB instead of about 1.)
+      - name: Android without its debug tables
+        if: matrix.name == 'android-arm64'
+        run: |
+          "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded \
+            build/package/uya_movement/lib/android-arm64/uya_movement.so
+          "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" -D --defined-only \
+            build/package/uya_movement/lib/android-arm64/uya_movement.so | grep openrac_mod_query
+      - name: Package
+        if: ${{ !matrix.tests_only }}
+        env:
+          NAME: ${{ matrix.name }}
+        run: |
+          python "$SDK/tools/package_mod.py" build/package/uya_movement -o dist
+          version=$(python -c 'import json; print(json.load(open("openrac-mod.json"))["version"])')
+          test -s "dist/omni-controls-$version-$NAME.zip"
+      - if: ${{ !matrix.tests_only }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mod-${{ matrix.name }}
+          path: dist/*.zip
+          if-no-files-found: error
+
+  # A version tag: the zips, attested, and SHA256SUMS (the launcher checks its download against it) on the release.
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mod-*
+          path: dist
+          merge-multiple: true
+      - name: The tag is this version, every zip is there
+        run: |
+          version=$(python3 -c 'import json; print(json.load(open("openrac-mod.json"))["version"])')
+          test "$GITHUB_REF_NAME" = "v$version"
+          test -s "dist/omni-controls-$version-windows-x86_64.zip"
+          test -s "dist/omni-controls-$version-linux-x86_64.zip"
+          test -s "dist/omni-controls-$version-android-arm64.zip"
+          (cd dist && sha256sum *.zip > SHA256SUMS && cat SHA256SUMS)
+      # (GitHub offers attestations on public repositories.)
+      - name: Attest the zips
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: dist/*.zip
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          object=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.type + " " + .object.sha')
+          case "$object" in
+            tag\ *) gh api "repos/$GH_REPO/git/tags/${object#tag }" --jq .message > "$RUNNER_TEMP/notes.txt" ;;
+            *) echo "::error::$TAG has no message: tag with git tag -a"; exit 1 ;;
+          esac
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes.txt" --latest dist/*

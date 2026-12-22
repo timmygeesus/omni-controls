@@ -1,0 +1,104 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Omni Controls: steering in the air the Up Your Arsenal way. Only how fast the stick moves him in
+ * a jump changes (hero +0x424, set when a jump starts); jump heights stay the first game's.
+ */
+#ifndef OMNI_MOVE_AIR_H
+#define OMNI_MOVE_AIR_H
+
+#include <math.h>
+
+#include "rac1/data/rac1_numbers.h"
+#include "rac1/data/rac2_numbers.h"
+#include "rac1/move/angles.h"
+
+/* The states the first game treats as "in a jump" for air steering. */
+static inline int omni_jump_state(int state) {
+    static const unsigned char jumps[] = {0x07, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10,
+                                          0x11, 0x12, 0x1C, 0x3C, 0x49, 0x4C, 0x5E, 0x69};
+    for (unsigned i = 0; i < sizeof jumps; ++i) {
+        if (state == jumps[i]) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* The air steering speed for a jump that has just started. The first game's two defaults (the
+ * double jump's, and every other jump's) become UYA's; a jump with its own speed keeps it. */
+static inline float omni_air_speed(int state, float now, const omni_tick* t) {
+    const float tolerance = 1e-4f * t->ft;
+    const int is_default_double = state == G1_STATE_DOUBLE_JUMP
+                                  && fabsf(now - G1_DOUBLE_JUMP_AIR_SPEED * t->ft) < tolerance;
+    if (is_default_double) {
+        return g2_speed(G2_DOUBLE_JUMP_AIR_SPEED, t);
+    }
+    if (fabsf(now - G1_AIR_STICK_SPEED * t->ft) < tolerance) {
+        return g2_speed(G2_AIR_STICK_SPEED, t);
+    }
+    return now;
+}
+
+/* ======== Steering the packs' long jumps (the mod's own: both games hold his way there) ========
+ *
+ * The stick turns him, and the way he flies with him, up to `limit` to either side of the way he took off. All angles
+ * in radians, seconds for time. */
+#define OMNI_LONG_JUMP_TURN 2.4434609f    /* how fast he turns at most: 140 degrees a second */
+#define OMNI_LONG_JUMP_TURN_EASE 0.12f    /* seconds to that speed, and back to none */
+#define OMNI_LONG_JUMP_TURN_NEAR 7.0f     /* near where the stick asks he slows: this many times the rest of it a second */
+#define OMNI_LONG_JUMP_PUSH 0.2f          /* a push under this isn't one */
+
+/* How far off his take-off way the stick asks him to be, not wrapped: past straight back it goes on round, so the limit
+ * holds him on the side he came round by. `view`, the camera's way off the take-off way; `across`, the stick's way off the
+ * camera's. Pushed back, the side is the one it asked last (the camera coming round behind him would otherwise make a
+ * stick held back ask for the other side half way); pushed ahead, or thrown over at once, it is the side it points to. */
+typedef struct {
+    int held;      /* the stick was pushed last tick */
+    float across;  /* ...so far off the camera's way */
+    float asks;    /* ...and asked for this */
+} omni_long_jump_stick;
+
+static inline float omni_long_jump_asks(omni_long_jump_stick* s, float view, float across, float push) {
+    const float turn = 6.2831853f;
+    float asks = view + across;
+
+    if (push <= OMNI_LONG_JUMP_PUSH) {
+        s->held = 0;
+        return 0.0f;
+    }
+    if (s->held && fabsf(across) > 1.5707963f && fabsf(omni_wrap_angle(across - s->across)) < 1.0471976f) {
+        while (asks - s->asks > 0.5f * turn) {
+            asks -= turn;
+        }
+        while (asks - s->asks < -0.5f * turn) {
+            asks += turn;
+        }
+    }
+    s->held = 1;
+    s->across = across;
+    s->asks = asks;
+    return asks;
+}
+
+/* His turning this tick (radians a second) from last tick's: `off`, how far off his take-off way he is now; `asks`,
+ * how far the stick asks (omni_long_jump_asks); `push`, 0 to 1. Let go, he keeps the way he has. */
+static inline float omni_long_jump_turn(float rate, float off, float asks, float push, float limit, float dt) {
+    float want = 0.0f;
+
+    if (push > OMNI_LONG_JUMP_PUSH) {
+        const float most = OMNI_LONG_JUMP_TURN * (push < 1.0f ? push : 1.0f);
+        asks = asks > limit ? limit : asks < -limit ? -limit : asks;
+        want = (asks - off) * OMNI_LONG_JUMP_TURN_NEAR;
+        want = want > most ? most : want < -most ? -most : want;
+    }
+    rate = omni_step_toward(rate, want, OMNI_LONG_JUMP_TURN / OMNI_LONG_JUMP_TURN_EASE * dt);
+    /* Never past the limit (unless he is there already: then not further). */
+    if (rate > 0.0f && off + rate * dt > limit) {
+        rate = off < limit ? (limit - off) / dt : 0.0f;
+    } else if (rate < 0.0f && off + rate * dt < -limit) {
+        rate = off > -limit ? (-limit - off) / dt : 0.0f;
+    }
+    return rate;
+}
+
+#endif /* OMNI_MOVE_AIR_H */

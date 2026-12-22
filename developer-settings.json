@@ -1,0 +1,737 @@
+{
+  "about": "Omni Controls: the settings players don't see. The launcher and the in-game tab show only openrac-mod.json's; each setting here has one value, its default (since 1.2.530; one per Style in 1.2.528-1.2.529). The Omni Controls Developer program changes any of them, and the player's, while the game runs, until it closes. A new feature's setting goes here; it moves to openrac-mod.json only when the owner says so. A setting with \"start_only\" (its reason) counts only from the game's start: neither the in-game tab nor the program changes it while playing.",
+  "settings": [
+    {
+      "key": "keyboard_bindings",
+      "name": "Custom key bindings",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "On keyboard and mouse, every action's key and the moving keys come from the mod's bindings.txt (in its data folder; the log gives the place; a saved change works at once). Defaults: Strafe right click, Ready Left Shift, Jump Space, Wrench F, Fire left click, Quick Select Q, Look V, move W A S D, walk Left Alt. The camera stays OpenRAC's. Off: OpenRAC's keys.",
+      "start_only": "it takes the keyboard and its pad reports from OpenRAC at the start"
+    },
+    {
+      "key": "move_stick_response",
+      "name": "Modern stick response",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "On a controller, Ratchet answers the movement stick in a straight line after a small dead zone, as newer games do: a gentle push walks him slowly. Off: as vanilla (a push under about half does nothing). Leave OpenRAC's stick settings at their defaults with this on."
+    },
+    {
+      "key": "uya_edge_jump",
+      "name": "Edge jump time",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Responsive movement: after running off an edge he can still jump a little longer, as in UYA (0.12 s, vanilla 0.08), and starts falling a moment later. Off: as vanilla."
+    },
+    {
+      "key": "uya_double_jump_ceiling",
+      "name": "Double jump under a ceiling",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Responsive movement: with something just over his head, the double jump's push eases off sooner, as in UYA. Off: the same push everywhere."
+    },
+    {
+      "key": "uya_water_jump",
+      "name": "Water jump",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Responsive movement: jumping out of the water works as in UYA: the same height in deep and shallow water, sooner, and he can double jump and glide out of it. Swimming and diving are the same in both games. Off: the vanilla jump, with no double jump."
+    },
+    {
+      "key": "long_jump_hyper_strike",
+      "name": "Hyper-strike from a long jump",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Responsive wrench: Wrench during the Heli-Pack's or Thruster-Pack's long jump breaks it off with the hyper-strike, as in an ordinary jump. With Ready or Strafe held he throws the wrench, as in every jump. Off: as vanilla, Wrench does nothing there."
+    },
+    {
+      "key": "r2_shoot",
+      "name": "Shoot",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "A second fire button: Shoot fires or uses your item, as Fire does (Fire still works)."
+    },
+    {
+      "key": "quick_throw",
+      "name": "Strafe wrench throw",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "As in the modern games: while strafing, Wrench throws at the crosshair without stopping: his top half plays the vanilla crouch throw and catch (as Ready + Wrench) while his legs keep going or stand. Needs Strafing. Off: as vanilla."
+    },
+    {
+      "key": "gloves_aim_camera",
+      "name": "Glove aiming",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Aiming in the aim camera, the Bomb, Mine and Decoy Gloves throw where the camera looks, at their vanilla distances, as aiming with Look does. Not aiming: where Ratchet faces, as vanilla. The Glove of Doom has no aimed throw and throws ahead. Needs the Aim camera."
+    },
+    {
+      "key": "camera_pitch_distance",
+      "name": "Camera distance by angle",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "Modern camera, not aiming: looking up brings it closer and down near the ground behind Ratchet, so you see upward instead of the floor cutting the view; looking down it sits a little further back. Aiming uses the normal distance. Needs Camera type: Modern."
+    },
+    {
+      "key": "camera_follow",
+      "name": "Camera follows running (%)",
+      "section": "Camera",
+      "type": "int",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "description": "Modern camera, not aiming: when Ratchet runs across the screen it turns his way, as in Rift Apart: at once, building over about 1.5 s to about 95 degrees a second, stopping when you let go of the stick (so holding sideways runs him in circles). Not running to or from it, nor walking (under half a push). 100 = Rift Apart's, lower slower, 0 off. Touching the camera stops it. Not with the mouse or aiming. Needs Camera type: Modern. Default: 100."
+    },
+    {
+      "key": "camera_stretch",
+      "name": "Camera stretch when running",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "Modern camera, not aiming: the camera falls a little behind when Ratchet runs away (about 1.3 times as far at a full run), lets him come closer when he runs at it, and settles back when he stops, as newer Ratchet & Clank games do. Needs Camera type: Modern."
+    },
+    {
+      "key": "camera_framing",
+      "name": "Closer camera",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "Modern and Passive cameras, not aiming: the camera sits closer and a little lower, so Ratchet is bigger on screen, as newer Ratchet & Clank games frame him. Aiming, it moves back to the aim distance. Needs Camera type: Modern or Passive."
+    },
+    {
+      "key": "camera_floor_follow",
+      "name": "Camera follows the ground",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "Modern camera, in the air: its height follows the ground under Ratchet, not the ground he left, so it rises as he jumps onto a ledge before he lands, as newer games do. Off a ledge it holds until he falls past his take-off height, then follows him down. Needs Camera type: Modern."
+    },
+    {
+      "key": "camera_glide_look",
+      "name": "Glide look-down",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "Modern camera, not aiming, gliding on a pack: it angles down to 30 degrees so you see where he'll land, as newer games do: halfway as he passes his take-off height, fully about 2 s later. It keeps him near the screen's middle, its height following the packs' high jumps and glides as vanilla. Moving the camera stops it for that glide. Needs Camera type: Modern."
+    },
+    {
+      "key": "camera_wall_jump_follow",
+      "name": "Camera follows wall jumps",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "Modern and Passive cameras: wall jumping, the camera's height follows Ratchet up (and down) at once, as the vanilla camera does, until he lands. Off: it holds his take-off height as in any jump."
+    },
+    {
+      "key": "camera_smooth_height",
+      "name": "Smooth camera height",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "The camera rises and falls with Ratchet on a smooth spring, so stairs or landing on a ledge is one smooth climb, not jolts. Aiming or not. Off: UYA's aim camera spring. Needs Camera type: Modern or Passive, or the Aim camera."
+    },
+    {
+      "key": "camera_soft_walls",
+      "name": "Smooth camera walls",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "Walls and corners move the camera smoothly instead of popping it in and out: it checks a little width round itself, stays in a moment after a wall pushes it closer, then eases out. Never sees through a wall. Off: UYA's aim camera rule. Needs Camera type: Modern or Passive, or the Aim camera."
+    },
+    {
+      "key": "camera_every_move",
+      "name": "Always-on camera",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "The camera stays on whatever Ratchet does (swimming, hanging on a ledge, swinging on the Swingshot, dying) instead of switching to the vanilla camera and back. The game's own cameras (cutscenes, fixed angles, elevators, the hoverboard) are left alone. Strafing and aiming only on foot. Off: only on foot. Needs Camera type: Modern or Passive, or the Aim camera."
+    },
+    {
+      "key": "camera_settle",
+      "name": "Camera settles back",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "Modern camera, not aiming, Ratchet moving: about 1.5 s after you last touched the camera stick, its angle eases back to slightly down, so you don't stare at the floor or sky. Touching it stops this. Not once the mouse has turned it (it stays put), never while aiming. Needs Camera type: Modern."
+    },
+    {
+      "key": "mouse_camera_speed",
+      "name": "Mouse camera speed (%)",
+      "section": "Camera",
+      "type": "int",
+      "default": 100,
+      "min": 0,
+      "max": 300,
+      "description": "How fast the mouse turns the Modern and Passive cameras, as a share of OpenRAC's mouse sensitivity: 100 the same. 0 off. Default: 100."
+    },
+    {
+      "key": "grapple_keep_momentum",
+      "name": "Move while grappling",
+      "section": "Swingshot",
+      "type": "bool",
+      "default": true,
+      "description": "Firing the Swingshot at a grapple point, the rope just leaves his wrist: no grapple animation, and Ratchet moves as usual (stick, running, jumping, air momentum) until the rope tugs him in. Off: as vanilla: he stops, turns to the point and plays the grapple animation while the rope flies."
+    },
+    {
+      "key": "grapple_fire_pose",
+      "name": "Grapple fire pose",
+      "section": "Swingshot",
+      "type": "bool",
+      "default": true,
+      "description": "With Move while grappling, firing at a grapple point plays the game's grapple-firing animation on his upper body (hips up), arm up until the tug, while his legs carry on. A picture only. Off: his upper body follows his legs."
+    },
+    {
+      "key": "shot_camera_glide",
+      "name": "Smooth missile camera",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "Firing the Visibomb Gun from the mod's camera (UYA, Modern, Passive or the aim camera), the view glides past Ratchet into the missile's instead of cutting to it. Afterwards the camera comes back exactly as he left it, gliding if the missile ended close by. Off: it cuts to the missile, and slides back into place after."
+    },
+    {
+      "key": "camera_back_after_vendor",
+      "name": "Camera back after the vendor or a pause",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "Closing a vendor, the mod's camera is as Ratchet left it, the picture gliding there from the vendor's view. Closing the pause menu, it carries on exactly as it was, a glide under way included. Off: it starts again from the vanilla camera's place. Needs Camera type: UYA, Modern or Passive, or the Aim camera."
+    },
+    {
+      "key": "camera_glide_back",
+      "name": "Smooth return from the game's cameras",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "When the game hands the view back from one of its own cameras by a blend or hand-off (first person, a bolt crank, the Trespasser, a scene, a fixed camera, a grind rail), the mod's camera (UYA, Modern, Passive or the aim camera) glides in from the game's last picture in three quarters of a second. Where the game cuts (a teleporter, a gold bolt), it cuts. Off: it eases in from the game's own camera in a fifth of a second."
+    },
+    {
+      "key": "camera_move_helpers",
+      "name": "Camera helpers by his move",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "The mod's camera (UYA, Modern, Passive) asks one table what to do in each of his moves: whether it turns the way he goes, holds or follows his height, stretches with his speed and settles back. In the wall jump it doesn't turn, stretch or settle; a move with no line in the table gets the plain camera, no helpers, its height on him. Off: every helper works in the wall jump as in a jump, and in a move with no line as in a jump without the turn."
+    },
+    {
+      "key": "camera_in_fixed_views",
+      "name": "Camera stays on in fixed-direction views",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "In places where the level turns the vanilla camera to one fixed direction (Kerwan's wall jump shaft), the mod's camera stays on and follows Ratchet as everywhere else. Off: the vanilla camera's fixed view there. Needs Always-on camera."
+    },
+    {
+      "key": "camera_takes_fixed_way",
+      "name": "Camera turns to the game's fixed views",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "Where the level gives the vanilla camera one fixed direction (tight spots such as Kerwan's wall jump shaft), the mod's camera turns smoothly to that direction, so it has room. Moving the camera yourself stops it for a moment. Not while aiming or with the mouse. Off: it stays behind Ratchet. Needs Camera stays on in fixed-direction views."
+    },
+    {
+      "key": "camera_least_distance",
+      "name": "Camera closest distance (hundredths)",
+      "section": "Camera",
+      "type": "int",
+      "default": 90,
+      "min": 30,
+      "max": 200,
+      "description": "A wall behind the mod's camera never brings it closer to Ratchet than this, in hundredths of a unit (he is about 1.4 tall). At 30, the old value, the camera ends up inside him against a wall, where he was thrown about. Higher: the camera may look through a wall that close behind him. Default: 90."
+    },
+    {
+      "key": "camera_exact_copy",
+      "name": "The game's camera is a copy of the mod's",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "While the mod's camera is shown, the game's own camera underneath is made an exact copy of it each time the game's tick ends: its place and the way it looks, wherever the game keeps them. Off: the game's camera keeps what it worked out itself, which differs when the camera is close to Ratchet. Needs Camera type: Modern or Passive, or the aim camera."
+    },
+    {
+      "key": "camera_wall_in_time",
+      "name": "Wall pull-in time (hundredths of a second)",
+      "section": "Camera",
+      "type": "int",
+      "default": 12,
+      "min": 0,
+      "max": 50,
+      "description": "When a wall cuts the mod's camera's view, the camera moves in over about this long, not in one jump. Higher is smoother, but the wall may show for a moment. 0: in at once, as before. Needs Camera eases round walls. Default: 12."
+    },
+    {
+      "key": "camera_wall_look_ahead",
+      "name": "Wall look-ahead (hundredths of a second)",
+      "section": "Camera",
+      "type": "int",
+      "default": 25,
+      "min": 0,
+      "max": 100,
+      "description": "The mod's camera tests for walls where Ratchet will be this much later if he keeps moving as he is, and starts moving in early, so it is already in when the wall arrives. Higher starts earlier, and moves in more often for walls he never reaches. 0: off, as before. Needs Camera eases round walls. Default: 25."
+    },
+    {
+      "key": "camera_wall_from_him",
+      "name": "Wall test from Ratchet",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "The mod's camera tests for walls between itself and Ratchet, not between itself and the point it looks at. In a jump that point can be under his feet, inside a ledge he has jumped onto, and the camera then came in tight under him until he landed. Off: as before. Needs Camera eases round walls."
+    },
+    {
+      "key": "shot_along_view",
+      "name": "Visibomb fires where the camera looks",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "With the mod's camera (UYA, Modern, Passive or the aim camera), the Visibomb Gun's missile leaves the way the camera looks, whichever way Ratchet faces, so the view goes straight into it with no turn. With a wall right there it leaves the way he faces. Off: the way he faces, as vanilla, and in the aim camera from the gun to the crosshair's point."
+    },
+    {
+      "key": "suck_laser_marker",
+      "name": "Suck Cannon range crosshair",
+      "section": "Aiming",
+      "type": "bool",
+      "default": false,
+      "description": "Aim camera, Suck Cannon loaded: a second crosshair marks where its invisible aiming laser ends: the first thing within 60 units, else half see-through at 60 (the shot flies on). It stays mid-screen, shrinking with distance like an object (fast near, slow far), from normal size at Ratchet to a third at 60. White, red on an enemy (with Red crosshair on enemies). Looks only. Needs the Aim camera."
+    },
+    {
+      "key": "crosshair_out_of_reach_opacity",
+      "name": "Out-of-ammo crosshair (%)",
+      "section": "Aiming",
+      "type": "int",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "description": "While the weapon in hand has 0 ammo, its crosshair is this much as solid as usual: 50 half, 0 hidden, 100 off (always as usual). It goes back to normal as soon as there is ammo. The Suck Cannon's ammo is the enemies it holds. Items that use no ammo (the wrench, Walloper, Swingshot...) never fade. Looks only. Needs Crosshairs. Default: 50."
+    },
+    {
+      "key": "gloves_no_classic_lock",
+      "name": "No vanilla Bomb Glove auto-aim",
+      "section": "Weapons",
+      "type": "bool",
+      "default": true,
+      "description": "Turns off the vanilla Bomb Glove auto-aim: unless aiming in the aim camera, it no longer picks a nearby enemy, turns Ratchet to it and throws at it; the bomb goes straight ahead at its usual distance. The other gloves never picked one. The Modified weapons' auto-aim is separate."
+    },
+    {
+      "key": "bomb_glove_aim",
+      "name": "Bomb Glove: aim",
+      "section": "Weapons",
+      "type": "choice",
+      "default": "floor",
+      "description": "How the Modified Bomb Glove aims in the aim camera. Floor: at the ground under the screen's middle, locking onto an enemy aimed at or near. Crosshair: at whatever the screen's middle looks at within reach (8.5, gold 11, any direction, so high enemies too), locking on only when right on an enemy, as the other weapons; looking at nothing in reach, it lands at the edge. Needs Modified Bomb Glove.",
+      "choices": [
+        {
+          "value": "floor",
+          "name": "Floor"
+        },
+        {
+          "value": "crosshair",
+          "name": "Crosshair"
+        }
+      ]
+    },
+    {
+      "key": "suck_cannon_facing_aim",
+      "name": "Suck Cannon: aims like the Blaster",
+      "section": "Weapons",
+      "type": "bool",
+      "default": true,
+      "description": "Not strafing, the Suck Cannon auto-aims as the vanilla Blaster: the nearest enemy within 9 degrees of Ratchet's aim, in reach and in plain sight, gets the green reticle and the fired enemy homes on it. Strafing unchanged. Needs Modified Suck Cannon. Off: not strafing, fired enemies fly straight."
+    },
+    {
+      "key": "suck_cannon_pull_aim",
+      "name": "Suck Cannon: pulls where the camera looks",
+      "section": "Weapons",
+      "type": "bool",
+      "default": true,
+      "description": "In the aim camera, the Suck Cannon pulls in enemies above or below when the camera looks at them, not only those level with Ratchet: its pull aims up and down at the screen's middle. Left and right, the Vanilla and UYA cameras and first person stay vanilla. Needs Modified Suck Cannon and the Aim camera."
+    },
+    {
+      "key": "suck_cannon_blast",
+      "name": "Suck Cannon: blast",
+      "section": "Weapons",
+      "type": "bool",
+      "default": true,
+      "description": "A Suck Cannon burst hurts what's around it: 2 damage within 0.86 (the vanilla shot's size), the gold one as vanilla (2 within 3). Bursts look as vanilla. Needs Modified Suck Cannon."
+    },
+    {
+      "key": "suck_cannon_face_camera",
+      "name": "Suck Cannon: fired enemies face the camera's way",
+      "section": "Weapons",
+      "type": "bool",
+      "default": true,
+      "description": "A fired enemy flies upright facing the camera's way at firing (you see its back), never turning. Looks only. Off: it keeps the gun's turn (facing Ratchet). Needs Modified Suck Cannon."
+    },
+    {
+      "key": "suck_cannon_fired_pose",
+      "name": "Suck Cannon: fired enemies leave in their flying pose",
+      "section": "Weapons",
+      "type": "bool",
+      "default": true,
+      "description": "A fired enemy leaves already in its flying pose (curled up, for those that curl), never changing after. Looks only. Off: it starts in its in-gun pose and changes just after leaving. Needs Modified Suck Cannon."
+    },
+    {
+      "key": "suck_cannon_spin_speed",
+      "name": "Suck Cannon: fired enemies roll (turns a second)",
+      "section": "Weapons",
+      "type": "int",
+      "default": 4,
+      "min": 0,
+      "max": 8,
+      "description": "Fired enemies front-roll as they fly (top going forward and down), this many turns a second. 0: no roll. Looks only. Needs Modified Suck Cannon. Default: 4."
+    },
+    {
+      "key": "suck_cannon_arc",
+      "name": "Suck Cannon: fires in an arc",
+      "section": "Weapons",
+      "type": "bool",
+      "default": false,
+      "description": "Fired enemies fly a real arc at the gun's speed, like a launched ball, landing where you aim: in the aim camera or first person at the screen's middle, otherwise straight ahead of Ratchet. Too far: it flies its furthest and lands short. Off: they fly straight. Needs Modified Suck Cannon."
+    },
+    {
+      "key": "suck_cannon_speed",
+      "name": "Suck Cannon: shot speed (%)",
+      "section": "Weapons",
+      "type": "int",
+      "default": 100,
+      "min": 50,
+      "max": 200,
+      "description": "How fast fired enemies fly: 100 (default) the vanilla speed leaving the gun (Ratchet's running not added). Needs Modified Suck Cannon. Default: 100."
+    },
+    {
+      "key": "suck_cannon_range_burst",
+      "name": "Suck Cannon: bursts at its range",
+      "section": "Weapons",
+      "type": "bool",
+      "default": true,
+      "description": "A fired enemy that hits nothing bursts in the air 60 units from Ratchet, as vanilla (with its blast if Suck Cannon: blast is on). Off: it flies on until it hits something. Needs Modified Suck Cannon."
+    },
+    {
+      "key": "suck_cannon_direct_hit",
+      "name": "Suck Cannon: direct hits hurt",
+      "section": "Weapons",
+      "type": "bool",
+      "default": false,
+      "description": "What a fired enemy hits takes 2 damage, as vanilla, normal and gold alike. Off: only the burst's blast hurts (with that off too, no damage at all). Needs Modified Suck Cannon."
+    },
+    {
+      "key": "pause_classic_hyperstrike_turn",
+      "name": "Fix hyperstrike camera sweep",
+      "section": "Vanilla fixes",
+      "type": "bool",
+      "default": true,
+      "description": "Stops the sideways camera sweep in hyperstrikes with the Vanilla and UYA cameras: sideways turning pauses briefly and eases back in after the attack."
+    },
+    {
+      "key": "fix_double_glove_throw_sound",
+      "name": "Fix double throw sound",
+      "section": "Vanilla fixes",
+      "type": "bool",
+      "default": true,
+      "description": "The throw sound plays once when the Bomb, Mine or Decoy Glove or the Glove of Doom is thrown from a standstill."
+    },
+    {
+      "key": "fix_glove_empty_sound",
+      "name": "Fix repeated empty click",
+      "section": "Vanilla fixes",
+      "type": "bool",
+      "default": true,
+      "description": "The out-of-ammo click plays once per press for the Bomb, Mine and Decoy Gloves, the Glove of Doom and the Drone Device, each click ending before the next, as with other weapons."
+    },
+    {
+      "key": "markers_on_enemies",
+      "name": "Target reticles stay on enemies",
+      "section": "Vanilla fixes",
+      "type": "bool",
+      "default": true,
+      "description": "Green target reticles (Blaster, R.Y.N.O., Devastator, the Modified weapons') sit right on their enemies; OpenRAC draws them a little beside, more toward the screen's sides. Uses your OpenRAC texture pack's reticles; a weapon whose reticle isn't found keeps the vanilla drawing."
+    },
+    {
+      "key": "blaster_demo_idle",
+      "name": "Blaster demo idle",
+      "section": "Animations",
+      "type": "bool",
+      "default": false,
+      "description": "Standing still with the Blaster for 5 s without touching the controller, Ratchet plays the pause menu's Blaster demo as an idle, then eases back. Any button, the stick, a move or a weapon change blends it out. Looks only."
+    },
+    {
+      "key": "ryno_demo_idle",
+      "name": "R.Y.N.O. demo idle",
+      "section": "Animations",
+      "type": "bool",
+      "default": false,
+      "description": "Standing still with the R.Y.N.O. for 5 s without touching the controller, Ratchet plays the pause menu's R.Y.N.O. demo as an idle, then eases back. Any button, the stick, a move or a weapon change blends it out. Looks only."
+    },
+    {
+      "key": "r1_stationary_crouch",
+      "name": "Ready pose: whole pose while standing (%)",
+      "section": "Animations",
+      "type": "int",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "description": "Standing still holding Ready, how far he blends toward the full vanilla crouch: 0 his standing pose, 100 the full crouch. Needs Ready pose. Default: 50."
+    },
+    {
+      "key": "r1_crouch_body",
+      "name": "Ready pose: body (%)",
+      "section": "Animations",
+      "type": "int",
+      "default": 75,
+      "min": 0,
+      "max": 100,
+      "description": "How far his spine and neck bend as in the crouch, over his own movement (the run's twist and arm swing go on): 0 none, 100 full. Default: 75."
+    },
+    {
+      "key": "r1_crouch_head_follow",
+      "name": "Ready pose: head follows shoulders (%)",
+      "section": "Animations",
+      "type": "int",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "description": "How much his head follows his shoulders while holding Ready: 100 fully (tilting, swaying and turning with them), 0 not at all (steady, looking ahead as normal). Default: 50."
+    },
+    {
+      "key": "r1_crouch_left_arm",
+      "name": "Ready pose: left arm (%)",
+      "section": "Animations",
+      "type": "int",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "description": "How far his left arm goes toward the crouch, over its own swing: 0 none, 100 full. Default: 0."
+    },
+    {
+      "key": "r1_crouch_right_arm",
+      "name": "Ready pose: right arm (%)",
+      "section": "Animations",
+      "type": "int",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "description": "How far his right arm goes toward the crouch, over its own swing: 0 none, 100 full. Default: 0."
+    },
+    {
+      "key": "r1_crouch_face",
+      "name": "Ready pose: face (%)",
+      "section": "Animations",
+      "type": "int",
+      "default": 60,
+      "min": 0,
+      "max": 100,
+      "description": "How far his face scrunches as in the crouch: 0 normal, 100 full. Default: 60."
+    },
+    {
+      "key": "r1_crouch_legs",
+      "name": "Ready pose: legs (%)",
+      "section": "Animations",
+      "type": "int",
+      "default": 90,
+      "min": 0,
+      "max": 100,
+      "description": "How much crouch his hips, legs and tail keep between standing and moving. Default: 90."
+    },
+    {
+      "key": "r1_crouch_ears",
+      "name": "Ready pose: ears droop (%)",
+      "section": "Animations",
+      "type": "int",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "description": "Holding Ready, his ears droop back as at low health, over their own movement (like wind in his fur): 0 normal, 100 fully drooped. Default: 0."
+    },
+    {
+      "key": "r1_crouch_ears_perk",
+      "name": "Ready pose: ears perk (%)",
+      "section": "Animations",
+      "type": "int",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "description": "Holding Ready, his ears prick up, as with a heavy weapon, over their own movement: 0 normal, 100 fully up (approximated: the low-health droop reversed). With the droop up too, they cancel out. Default: 0."
+    },
+    {
+      "key": "r1_throw_catch_speed",
+      "name": "Ready throw: catch speed (%)",
+      "section": "Animations",
+      "type": "int",
+      "default": 150,
+      "min": 100,
+      "max": 300,
+      "description": "How fast the catch plays at the end of the Ready + Wrench throw (and Strafe + Wrench), standing or moving: 100 its own speed, 150 (default) 1.5 times, 300 3 times. The whole catch still plays. (The throw always plays 1.5 times as fast, the wait while it flies at its own speed.) Needs Crouch on Ready or Strafe wrench throw. Default: 150."
+    },
+    {
+      "key": "r1_sprint_arm_swing",
+      "name": "Ready sprint: arm swing (%)",
+      "section": "Animations",
+      "type": "int",
+      "default": 140,
+      "min": 0,
+      "max": 200,
+      "description": "His arm swing while sprinting: 100 his normal run, 200 twice as big, 0 none. Default: 140."
+    },
+    {
+      "key": "r1_sprint_chest_twist",
+      "name": "Ready sprint: chest twist (%)",
+      "section": "Animations",
+      "type": "int",
+      "default": 100,
+      "min": 0,
+      "max": 200,
+      "description": "His chest twist each step while sprinting (shoulders, arms and head turning with it): 100 his normal run, 200 twice as much, 0 none. Default: 100."
+    },
+    {
+      "key": "r1_sprint_skate_left_arm",
+      "name": "Ready sprint: skate left arm (%)",
+      "section": "Animations",
+      "type": "int",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "description": "Ready sprint: the left arm from running (0) to the full ice-skate animation (100), one skate cycle per run cycle. Needs a planet with the ice-skate animation visited once a session. Default: 0."
+    },
+    {
+      "key": "r1_sprint_skate_right_arm",
+      "name": "Ready sprint: skate right arm (%)",
+      "section": "Animations",
+      "type": "int",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "description": "Ready sprint: the right arm from running (0) to the full ice-skate animation (100), one skate cycle per run cycle. Needs a planet with the ice-skate animation visited once a session. Default: 0."
+    },
+    {
+      "key": "everyday_face",
+      "name": "Everyday crouch face (%)",
+      "section": "Animations",
+      "type": "int",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "description": "The crouch's scrunched face whenever Ratchet stands, walks or runs, under his own idle and face animations: 0 normal, 100 full. Holding Ready shows the higher of this and Ready pose: face (never added). Works with any Crouch choice. Default: 0."
+    },
+    {
+      "key": "aim_laser",
+      "name": "Aim laser",
+      "section": "Debug",
+      "type": "bool",
+      "default": false,
+      "description": "Testing the crosshair aim. Strafing: a thin line from where the shot leaves to where it's aimed (the crosshair's centre), a ball at each end: red from a gun's muzzle, yellow from the wrench in his hand (a strafe throw's aim), a green ball alone with neither. The balls are sized like objects but show through walls. Changes nothing."
+    },
+    {
+      "key": "info_panel",
+      "name": "Info panel",
+      "section": "Debug",
+      "type": "bool",
+      "default": false,
+      "description": "A corner box: Ratchet's state, speed, stick, whether strafing and the aim camera are on, the item in hand and the mod's last action (a plain jump, a wrench chain...). Changes nothing."
+    },
+    {
+      "key": "trace",
+      "name": "Trace",
+      "section": "Debug",
+      "type": "bool",
+      "default": true,
+      "description": "For bug reports: writes what the mod does to the game's log (state, weapon and level changes). Press ] the moment something looks wrong: it writes MARK with a snapshot and the two seconds either side, easy to find."
+    },
+    {
+      "key": "trace_frames",
+      "name": "Trace every frame",
+      "section": "Debug",
+      "type": "bool",
+      "default": false,
+      "description": "With Trace: a line every frame too (large logs). Only when asked; the ] mark already writes two seconds either side."
+    },
+    {
+      "key": "suck_shot_ball",
+      "name": "Suck Cannon shot ball",
+      "section": "Debug",
+      "type": "bool",
+      "default": false,
+      "description": "A small blue ball on each Suck Cannon shot: the projectile, where its hit test runs from and its enemy is centred. Looks only. Needs Modified Suck Cannon."
+    },
+    {
+      "key": "suck_cone",
+      "name": "Suck Cannon pull cone",
+      "section": "Debug",
+      "type": "bool",
+      "default": false,
+      "description": "With the Suck Cannon in hand, draws where its pull takes enemies from, as the game decides (not the beam's picture): 12 degrees either side of its aim out to 15 units (cyan), much wider within 3 (yellow). Enemies must also be in plain sight. Looks only."
+    },
+    {
+      "key": "arc_lines",
+      "name": "Arc lines",
+      "section": "Debug",
+      "type": "bool",
+      "default": false,
+      "description": "Testing: draws the arc a shot or throw would fly now: the Suck Cannon's (white, with its shadow; ignores walls) and the Bomb Glove's when aiming in the aim camera (white, red if it would hit an enemy). / shows and hides them (hidden at first). Looks only. Needs Modified Suck Cannon or Modified Bomb Glove."
+    },
+    {
+      "key": "demo_browser",
+      "name": "Demo browser",
+      "section": "Debug",
+      "type": "bool",
+      "default": false,
+      "description": "Plays the pause menu's item demos on Ratchet in the world, to tell them apart. [ and ] pick the previous or next; a line on screen names it. It loops while he stands still, whatever he holds. Looks only."
+    },
+    {
+      "key": "crosshair_browser",
+      "name": "Crosshair browser",
+      "section": "Debug",
+      "type": "bool",
+      "default": false,
+      "description": "Shows each of the game's crosshairs in the aim camera, to pick some for weapons with none. , and . pick the previous or next; a line on screen gives its number and what uses it in the game. Any item in hand. Needs Crosshairs. Looks only."
+    },
+    {
+      "key": "gold_weapon_switch",
+      "name": "Gold weapon switch",
+      "section": "Debug",
+      "type": "bool",
+      "default": false,
+      "description": "Testing: the , key makes the weapon in hand gold or normal, if it has a gold version, by the game's own gold flag (everything gold changes). It stays so, saves included; its look may change only after a weapon switch. Not with Crosshair browser (same key)."
+    },
+    {
+      "key": "suck_infinite_ammo",
+      "name": "Infinite Suck Cannon ammo",
+      "section": "Debug",
+      "type": "bool",
+      "default": false,
+      "description": "Testing: F9 toggles infinite Suck Cannon ammo: a fired enemy still hits and blasts where it lands but returns to the gun instead of bursting. Suck up an enemy first. Needs Modified Suck Cannon."
+    },
+    {
+      "key": "camera_tuning",
+      "name": "Live camera tuning",
+      "section": "Debug",
+      "type": "bool",
+      "default": false,
+      "description": "For trying camera numbers in play: the mod writes camera.txt (beside bindings.txt) with its cameras' numbers; change one and save, and the game uses it within a second. Rewritten each start. Not with the Vanilla or UYA camera and the Aim camera off.",
+      "start_only": "its file is written at the start"
+    },
+    {
+      "key": "recorder_log",
+      "name": "Recorder log",
+      "section": "Debug",
+      "type": "bool",
+      "default": false,
+      "description": "For the recorder (Record.bat): while it records, one line a tick (camera, Ratchet, sticks) goes into the recording, on the same clock as its video and controller. Nothing otherwise.",
+      "start_only": "the recorder's link is made at the start"
+    },
+    {
+      "key": "controller_replay",
+      "name": "Controller replay",
+      "section": "Debug",
+      "type": "bool",
+      "default": false,
+      "description": "For the recorder's Replay: plays a recorded controller into the game, every button and stick, from when the recorder starts, to compare or replay the same moves. The real controller, keyboard and mouse are ignored meanwhile.",
+      "start_only": "the recorder's link is made at the start"
+    }
+  ]
+}
