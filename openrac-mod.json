@@ -1,0 +1,482 @@
+{
+  "format": 2,
+  "id": "omni-controls",
+  "name": "Omni Controls",
+  "version": "1.2.622",
+  "author": "Omni Controls",
+  "description": "Controls between vanilla Ratchet & Clank and the modern games: UYA's movement, jumps, wrench and camera, strafing, the Modern camera and aim camera, crosshairs, a second fire button, quick wrench throws, Ready (a half crouch you can move in, with its throw, pack jumps and sprint), and the modified Blaster, Devastator, R.Y.N.O., Bomb Glove and Suck Cannon. Each one can be set on its own.",
+  "license": "GPL-3.0-or-later",
+  "api": "1.12",
+  "multiplayer": "input",
+  "games": {
+    "rac1": [
+      "pal",
+      "ntsc"
+    ]
+  },
+  "conflicts": [
+    {
+      "id": "lock-strafe",
+      "reason": "both add strafing"
+    },
+    {
+      "id": "rac1-no-crouch",
+      "reason": "Omni Controls has No Crouch built in"
+    },
+    {
+      "id": "rac1-throw-swing",
+      "reason": "Omni Controls has the throw swing built in"
+    },
+    {
+      "id": "uya-movement",
+      "reason": "the older install of this mod (Hybrid Controls): remove it"
+    }
+  ],
+  "hooks": [
+    "rac1.player.update_motion_input",
+    "rac1.player.turn_to_heading",
+    "rac1.player.approach_speed",
+    "rac1.player.set_planar_velocity",
+    "rac1.pad.process_report",
+    "rac1.camera.follow.apply_overrides",
+    "rac1.player.advance_animation",
+    "rac1.player.update",
+    "rac1.player.update_equipped_items",
+    "rac1.player.enter_move_state",
+    "rac1.player.update_movement",
+    "rac1.player.steer_planar_velocity",
+    "rac1.level.update_play",
+    "rac1.moby.carrier.update",
+    "rac1.moby.decoy_glove.update",
+    "rac1.moby.hero_bomb.update",
+    "rac1.moby.mine_glove.update",
+    "rac1.moby.moby192.update",
+    "rac1.moby.suck_cannon.update",
+    "rac1.fx.world_quad.draw",
+    "rac1.weapon.blaster.pick_target",
+    "rac1.weapon.ryno.pick_target",
+    "rac1.weapon.gold_devastator.pick_target",
+    "rac1.moby.missile.update"
+  ],
+  "settings": [
+    {
+      "key": "uya_movement",
+      "name": "Responsive movement",
+      "type": "bool",
+      "default": true,
+      "section": "Omni Controls Settings",
+      "description": "UYA's running (speeding up, turning, stopping), stick push, speed and steering in the air, jumps leaving the ground at once (a moment longer after an edge), a jump out of the water he can double jump from, and UYA's quicker crouch and crouch throw. Timed the same on PAL and NTSC. Off: as vanilla."
+    },
+    {
+      "key": "uya_jump_height",
+      "name": "Higher jumps",
+      "type": "choice",
+      "default": "heli",
+      "section": "Omni Controls Settings",
+      "description": "UYA's jump heights: full height from a running tap, a little extra from a held Jump, a stronger double jump. After the Heli-Pack (default): UYA's once you have it, keeping the game's progression. From the start: UYA's at once (some early jumps get easier). Off: as vanilla.",
+      "choices": [
+        {
+          "value": "off",
+          "name": "Off"
+        },
+        {
+          "value": "always",
+          "name": "From the start"
+        },
+        {
+          "value": "heli",
+          "name": "After the Heli-Pack"
+        }
+      ]
+    },
+    {
+      "key": "keep_momentum",
+      "name": "Jump momentum",
+      "type": "bool",
+      "default": true,
+      "section": "Omni Controls Settings",
+      "description": "He keeps his running speed into and out of jumps, without changing the challenge (the mod's own, not UYA's). Off: as vanilla."
+    },
+    {
+      "key": "long_jump_steer",
+      "name": "Pack long jump steering (degrees)",
+      "type": "int",
+      "default": 30,
+      "min": 0,
+      "max": 170,
+      "section": "Omni Controls Settings",
+      "description": "Steer left and right in the Heli-Pack's and Thruster-Pack's long jumps, up to this many degrees to either side of the way he took off. 0 off: he flies straight, as vanilla. Default: 30."
+    },
+    {
+      "key": "uya_wrench",
+      "name": "Responsive wrench",
+      "type": "bool",
+      "default": true,
+      "section": "Omni Controls Settings",
+      "description": "UYA's quicker wrench combos, and its timing for presses made a little early and for the hyper-strike, which also breaks off the packs' long jumps. Same damage. Off: as vanilla."
+    },
+    {
+      "key": "r1_button",
+      "name": "Crouch",
+      "type": "choice",
+      "default": "combo",
+      "section": "Omni Controls Settings",
+      "description": "What Crouch does. Vanilla: the vanilla crouch, unchanged. Pack jump: no crouch; pressing Ready does the pack's long jump (running) or high jump (standing). Ready: hold Ready for a half crouch you can still move in; Ready + Wrench throws the wrench ahead at once, Ready + Jump does the pack jumps.",
+      "choices": [
+        {
+          "value": "crouch",
+          "name": "Vanilla"
+        },
+        {
+          "value": "pack_jump",
+          "name": "Pack jump"
+        },
+        {
+          "value": "combo",
+          "name": "Ready"
+        }
+      ]
+    },
+    {
+      "key": "r1_ready_stance",
+      "name": "Ready pose",
+      "type": "bool",
+      "default": true,
+      "section": "Omni Controls Settings",
+      "description": "Holding Ready, he stays slightly crouched and can still run. Looks only. Needs Crouch on Pack jump or Ready."
+    },
+    {
+      "key": "stance_sprint_speed",
+      "name": "Ready sprint (%)",
+      "type": "int",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "section": "Omni Controls Settings",
+      "description": "Hold Ready while running to sprint, this much faster: 100 a fifth faster, 50 a tenth. 0 off: no sprint. Needs Crouch on Pack jump or Ready. Default: 50."
+    },
+    {
+      "key": "strafing",
+      "name": "Strafing",
+      "type": "choice",
+      "default": "hold",
+      "section": "Omni Controls Settings",
+      "description": "When he strafes, UYA-style: facing the camera's way, moving relative to it. Off: never. Hold: while Strafe is held. Toggle: press to start and stop. Always: no button (some places may feel odd).",
+      "choices": [
+        {
+          "value": "off",
+          "name": "Off"
+        },
+        {
+          "value": "hold",
+          "name": "Hold"
+        },
+        {
+          "value": "toggle",
+          "name": "Toggle"
+        },
+        {
+          "value": "always",
+          "name": "Always"
+        }
+      ]
+    },
+    {
+      "key": "flips",
+      "name": "Strafe flips",
+      "type": "bool",
+      "default": false,
+      "section": "Omni Controls Settings",
+      "description": "UYA's strafe flips: Jump while strafing flips him the way the stick points. Needs Strafing."
+    },
+    {
+      "key": "camera_mode",
+      "name": "Camera type",
+      "type": "choice",
+      "default": "modern",
+      "section": "Omni Controls Settings",
+      "description": "The camera while not aiming. Vanilla: the game's own. UYA: the game's own with UYA's smoother handling. Modern: a free camera that follows his running and settles back level. Passive: a free camera that moves only when you move it.",
+      "choices": [
+        {
+          "value": "original",
+          "name": "Vanilla"
+        },
+        {
+          "value": "classic",
+          "name": "UYA"
+        },
+        {
+          "value": "modern",
+          "name": "Modern"
+        },
+        {
+          "value": "passive",
+          "name": "Passive"
+        }
+      ]
+    },
+    {
+      "key": "aim_camera",
+      "name": "Aim camera",
+      "type": "bool",
+      "default": true,
+      "section": "Omni Controls Settings",
+      "description": "Strafing switches to UYA's aim camera: locked behind him, with a crosshair, guns aiming at the screen's middle. Off: strafing keeps the camera type. Needs Strafing."
+    },
+    {
+      "key": "camera_side",
+      "name": "Aim view",
+      "type": "choice",
+      "default": "left_right",
+      "section": "Omni Controls Settings",
+      "description": "Where he stands while aiming. Centred: under the crosshair. Over the shoulder: beside it; Swap side changes shoulders (its button then no longer opens the map). Needs the Aim camera.",
+      "choices": [
+        {
+          "value": "centred",
+          "name": "Centred"
+        },
+        {
+          "value": "left_right",
+          "name": "Over the shoulder"
+        }
+      ]
+    },
+    {
+      "key": "aim_distance",
+      "name": "Aim distance",
+      "type": "choice",
+      "default": "normal",
+      "section": "Omni Controls Settings",
+      "description": "How far back the aim camera sits. UYA: furthest, as UYA. Normal: where the camera rests when he stands still. Close: at his shoulder. Needs the Aim camera.",
+      "choices": [
+        {
+          "value": "uya",
+          "name": "UYA"
+        },
+        {
+          "value": "normal",
+          "name": "Normal"
+        },
+        {
+          "value": "close",
+          "name": "Close"
+        }
+      ]
+    },
+    {
+      "key": "camera_speed",
+      "name": "Controller camera speed (%)",
+      "type": "int",
+      "default": 100,
+      "min": 25,
+      "max": 200,
+      "section": "Omni Controls Settings",
+      "description": "How fast the controller's stick turns the camera when not aiming. 100 = Rift Apart's speed, the same as Controller aim speed at 100. The game's own camera speed option does nothing. Default: 100."
+    },
+    {
+      "key": "aim_speed",
+      "name": "Controller aim speed (%)",
+      "type": "int",
+      "default": 100,
+      "min": 25,
+      "max": 200,
+      "section": "Omni Controls Settings",
+      "description": "How fast the controller's stick turns the aim camera. 100 = Controller camera speed's 100. Default: 100."
+    },
+    {
+      "key": "aim_mouse_sensitivity",
+      "name": "Mouse aim speed (%)",
+      "type": "int",
+      "default": 100,
+      "min": 0,
+      "max": 300,
+      "section": "Omni Controls Settings",
+      "description": "How fast the mouse turns the aim camera, as a share of OpenRAC's mouse sensitivity: 100 the same, lower for finer aim. 0 off. Not aiming, the mouse follows OpenRAC's sensitivity. Default: 100."
+    },
+    {
+      "key": "firing_fixes",
+      "name": "Responsive weapons",
+      "type": "bool",
+      "default": true,
+      "section": "Omni Controls Settings",
+      "description": "Move freely while firing: no camera lock or slow turning, double jumps work, and the gloves throw the instant you fire. Off: as vanilla."
+    },
+    {
+      "key": "modified_blaster",
+      "name": "Modified Blaster",
+      "type": "bool",
+      "default": true,
+      "section": "Omni Controls Settings",
+      "description": "In the aim camera, auto-aim takes only the enemy under the crosshair; otherwise shots go to the crosshair. Outside the aim camera: as vanilla. Needs the Aim camera."
+    },
+    {
+      "key": "modified_devastator",
+      "name": "Modified Devastator",
+      "type": "bool",
+      "default": true,
+      "section": "Omni Controls Settings",
+      "description": "In the aim camera, locks on only to the enemy under the crosshair, and its missiles chase only that enemy, through others in the way. Outside the aim camera: as vanilla. Needs the Aim camera and Target reticles not Off."
+    },
+    {
+      "key": "modified_ryno",
+      "name": "Modified R.Y.N.O.",
+      "type": "bool",
+      "default": true,
+      "section": "Omni Controls Settings",
+      "description": "In every camera: fires only at enemies you can see near the middle of the screen, each given a green target reticle (with a beep); its missiles go only at those. Needs Target reticles not Off."
+    },
+    {
+      "key": "modified_bomb_glove",
+      "name": "Modified Bomb Glove",
+      "type": "bool",
+      "default": true,
+      "section": "Omni Controls Settings",
+      "description": "In the aim camera, throws where you aim, homing on an enemy at or near it; the landing marker turns red on an enemy. Outside the aim camera: straight ahead, without vanilla's turn to a nearby enemy. Needs the Aim camera."
+    },
+    {
+      "key": "modified_suck_cannon",
+      "name": "Modified Suck Cannon",
+      "type": "bool",
+      "default": true,
+      "section": "Omni Controls Settings",
+      "description": "Fired enemies fly straight where you aim and burst on impact, hurting what's around. In the aim camera it homes only on the enemy under the crosshair and pulls in enemies above and below. Off: as vanilla."
+    },
+    {
+      "key": "lock_camera",
+      "name": "Crosshairs",
+      "type": "bool",
+      "default": true,
+      "section": "Omni Controls Settings",
+      "description": "A crosshair in the aim camera for the weapons that suit one. Looks only. Needs the Aim camera."
+    },
+    {
+      "key": "fallback_crosshair",
+      "name": "Fallback crosshair",
+      "type": "choice",
+      "default": "suck_cannon",
+      "section": "Omni Controls Settings",
+      "description": "The crosshair for weapons that don't have one: Pyrocitor, Tesla Claw, Morph-o-Ray, Walloper, Taunter and Visibomb Gun. Pick whose crosshair they use. Off: none, as vanilla. Looks only. Needs Crosshairs.",
+      "choices": [
+        {
+          "value": "off",
+          "name": "Off"
+        },
+        {
+          "value": "wrench",
+          "name": "Wrench"
+        },
+        {
+          "value": "blaster",
+          "name": "Blaster"
+        },
+        {
+          "value": "devastator",
+          "name": "Devastator"
+        },
+        {
+          "value": "ryno",
+          "name": "R.Y.N.O."
+        },
+        {
+          "value": "suck_cannon",
+          "name": "Suck Cannon"
+        },
+        {
+          "value": "swingshot",
+          "name": "Swingshot"
+        }
+      ]
+    },
+    {
+      "key": "crosshair_grow",
+      "name": "Crosshair animation",
+      "type": "bool",
+      "default": true,
+      "section": "Omni Controls Settings",
+      "description": "The crosshair grows in and shrinks out as the aim camera comes and goes, instead of popping. Looks only. Needs Crosshairs."
+    },
+    {
+      "key": "crosshair_enemy_colour",
+      "name": "Red crosshair on enemies",
+      "type": "bool",
+      "default": true,
+      "section": "Omni Controls Settings",
+      "description": "The crosshair turns from white to red on an enemy your weapon can reach, or while a target reticle shows; the Swingshot's on a swing or grapple point. Looks only. Needs Crosshairs."
+    },
+    {
+      "key": "crosshair_opacity",
+      "name": "Crosshair opacity (%)",
+      "type": "int",
+      "default": 75,
+      "min": 0,
+      "max": 100,
+      "section": "Omni Controls Settings",
+      "description": "How solid the crosshairs are: 100 full, 0 invisible. Default: 75."
+    },
+    {
+      "key": "target_reticles",
+      "name": "Target reticles",
+      "type": "choice",
+      "default": "shown",
+      "section": "Omni Controls Settings",
+      "description": "The green reticles on what weapons lock onto. Shown: as vanilla. Off: no lock-on and no reticles; shots go where you aim. To keep the lock-on with no reticles, set Reticle opacity to 0.",
+      "choices": [
+        {
+          "value": "shown",
+          "name": "Shown"
+        },
+        {
+          "value": "off",
+          "name": "Off"
+        }
+      ]
+    },
+    {
+      "key": "reticle_opacity",
+      "name": "Reticle opacity (%)",
+      "type": "int",
+      "default": 75,
+      "min": 0,
+      "max": 100,
+      "section": "Omni Controls Settings",
+      "description": "How solid the target reticles are: 100 full, 0 invisible (the lock-on stays). Default: 75."
+    },
+    {
+      "key": "controller_lock_on_cone",
+      "name": "Controller lock-on cone",
+      "type": "int",
+      "default": 25,
+      "min": 0,
+      "max": 100,
+      "section": "Omni Controls Settings",
+      "description": "On a controller, how far from the crosshair the Blaster, Devastator, Suck Cannon and Walloper pick an enemy, in tenths of a degree (25 = 2.5 degrees). 0: only an enemy right under the crosshair. Needs the Aim camera. Default: 25."
+    },
+    {
+      "key": "mouse_lock_on_cone",
+      "name": "Mouse lock-on cone",
+      "type": "int",
+      "default": 25,
+      "min": 0,
+      "max": 100,
+      "section": "Omni Controls Settings",
+      "description": "With the keyboard and mouse, how far from the crosshair the Blaster, Devastator, Suck Cannon and Walloper pick an enemy, in tenths of a degree (25 = 2.5 degrees). 0: only an enemy right under the crosshair. Needs the Aim camera. Default: 25."
+    },
+    {
+      "key": "target_objects",
+      "name": "Target crates and buttons",
+      "type": "bool",
+      "default": false,
+      "section": "Omni Controls Settings",
+      "description": "Off: the Blaster, Devastator and Suck Cannon target enemies only. On: also anything you can target in first person (crates, buttons...): the crosshair turns red on it, it gets the target reticle, and shots keep it as their target. Only what the crosshair is right on; the lock-on cones find enemies only. Needs the Aim camera."
+    },
+    {
+      "key": "lock_on_cone",
+      "name": "Show lock-on",
+      "type": "bool",
+      "default": false,
+      "section": "Debug",
+      "description": "Draws the lock-on cone round the crosshair and a ring round each enemy in reach. An enemy is picked when its ring touches the cone. Looks only."
+    }
+  ],
+  "homepage": "https://github.com/timmygeesus/omni-controls"
+}
