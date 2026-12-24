@@ -41,7 +41,7 @@ constexpr ModeRules rules_for(OnWhen strafing, bool mods_camera, bool aim_camera
     return {strafing, mods_camera ? OnWhen::Always : aim_camera ? strafing : OnWhen::Never, strafing};
 }
 
-// Today's ways to play, the presets': the Active Camera (Vanilla), holding Strafe gives strafing mode (with the
+// The default way to play: the Active Camera (Vanilla), holding Strafe gives strafing mode (with the
 // passive camera and the crosshair, if the Camera choice has the passive camera).
 constexpr ModeRules k_strafe_held = rules_for(OnWhen::StrafeHeld, false, true);
 

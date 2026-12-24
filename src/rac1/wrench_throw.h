@@ -19,7 +19,6 @@ namespace omni_controls::rac1::wrench_throw {
 
 // The raw pad's presses, in extras.cpp's ticks: what each throw's "when it fires" reads.
 struct Presses {
-    int now = 0;             // this tick
     int square_down = -1000; // the tick Square last went down
     bool strafe_held = false;
     int strafe_down = -1000; // the tick the strafe's button last went down

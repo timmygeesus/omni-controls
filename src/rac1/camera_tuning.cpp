@@ -10,6 +10,8 @@
 #include <fstream>
 #include <vector>
 
+#include "rac1/mod_files.h"
+
 namespace omni_controls::rac1::camera_tuning {
 
 namespace {
@@ -29,14 +31,7 @@ std::string s_file;
 fs::file_time_type s_file_time{};
 int s_frames = 0;
 
-std::string trim(const std::string& s) {
-    const auto a = s.find_first_not_of(" \t\r\n");
-    if (a == std::string::npos) {
-        return "";
-    }
-    const auto b = s.find_last_not_of(" \t\r\n");
-    return s.substr(a, b - a + 1);
-}
+using mod_files::trim;
 
 // A number as the file shows it (no trailing zeros).
 std::string shown(const Number& n) {
@@ -126,23 +121,18 @@ void add(const char* name, float* value, float scale, const char* note) {
 
 bool load(openrac::Mod& mod, std::string& why) {
     s_mod = &mod;
-    if (!mod.has_api_11() || mod.api().data_dir == nullptr) {  // (the test host has no folder call)
-        why = "this OpenRAC can't give the mod a folder";
-        return false;
-    }
-    const std::string dir = mod.data_dir();
+    const std::string dir = mod_files::data_folder(mod, why);
     if (dir.empty()) {
-        why = "OpenRAC gave the mod no folder";
         return false;
     }
     s_file = (fs::u8path(dir) / "camera.txt").u8string();
     if (!write_file()) {
-        why = "couldn't write " + s_file;
+        why = "couldn't write " + mod_files::for_log(s_file);
         return false;
     }
     std::error_code e;
     s_file_time = fs::last_write_time(fs::u8path(s_file), e);
-    mod.info("Live camera tuning: " + s_file + " (change a number and save; read again within a second)");
+    mod.info("Live camera tuning: " + mod_files::for_log(s_file) + " (change a number and save; read again within a second)");
     return true;
 }
 

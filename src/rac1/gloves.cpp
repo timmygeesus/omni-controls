@@ -54,7 +54,7 @@ void at_once_before(const G1Weapon* w) {
     int kind = 0;
     game::gaddr at = 0;
     int release = 0;
-    if (game::state() == G1_STATE_STAND_THROW) {
+    if (game::state() == G1_STATE_STANDING_GLOVE_THROW) {
         kind = 1;
         at = game::hero_at(OMNI_HERO_STATE_TIMER);
         release = omni_g1_ticks(G1_GLOVE_STAND_RELEASE, &tick);
@@ -265,9 +265,7 @@ void marker_trace_before(const G1Weapon* w, std::uint32_t glove) {
     s_trace_vars = hv;
     s_trace_marker = marker;
     s_trace_hand_up = t != nullptr ? t->hand_up : G1_BOMB_HAND_UP;
-    for (std::uint32_t i = 0; i < 3; ++i) {
-        s_game_marker[i] = game::peek<float>(hv + marker + 4u * i);
-    }
+    game::peek3(hv + marker, s_game_marker);
 }
 
 void marker_trace_after(const G1Weapon* w) {

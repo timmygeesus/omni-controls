@@ -10,8 +10,8 @@
 //   a key: its rate (f32), +8 its quaternions' bytes (u16, 8 a joint), +0xA scale count, +0xC the
 //   translation records' offset, +0xE their count; quaternions from +0x10 (four s16 each, the
 //   game's form), then the translation records (s16 x, y, z, s8 joint), as in his level class.
-#ifndef G1_UYA_MOVEMENT_DEMO_CLIP_H
-#define G1_UYA_MOVEMENT_DEMO_CLIP_H
+#ifndef OMNI_RAC1_DEMO_CLIP_H
+#define OMNI_RAC1_DEMO_CLIP_H
 
 #include <cmath>
 #include <cstddef>
@@ -225,4 +225,4 @@ inline int joints_of(const std::vector<std::uint8_t>& d) {
 
 }  // namespace omni_controls::rac1::demo_clip
 
-#endif  // G1_UYA_MOVEMENT_DEMO_CLIP_H
+#endif  // OMNI_RAC1_DEMO_CLIP_H

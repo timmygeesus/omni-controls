@@ -23,7 +23,7 @@ using openrac::gaddr;
 struct Fake {
     bool on = false;
     int shown = 0, state = 0, timer = 0, mode = 0;
-    std::uint8_t flag = 0, unk = 0;
+    std::uint8_t flag = 0, hidden = 0;
 };
 Fake s_fake;
 
@@ -57,7 +57,7 @@ void show(int state, int mode, int timer) {
     s_fake.timer = peek<int32_t>(hero_at(OMNI_HERO_STATE_TIMER));
     s_fake.mode = peek<int32_t>(hero_at(OMNI_HERO_CONTROL_MODE));
     s_fake.flag = peek<std::uint8_t>(hero_at(OMNI_HERO_ITEM_FLAG));
-    s_fake.unk = peek<std::uint8_t>(hero_at(OMNI_HERO_HIDDEN));
+    s_fake.hidden = peek<std::uint8_t>(hero_at(OMNI_HERO_HIDDEN));
     poke<int32_t>(hero_at(OMNI_HERO_STATE), state);
     if (mode >= 0) {
         poke<int32_t>(hero_at(OMNI_HERO_CONTROL_MODE), mode);
@@ -105,7 +105,7 @@ void put_back() {
         poke<int32_t>(hero_at(OMNI_HERO_CONTROL_MODE), s_fake.mode);
     }
     poke<std::uint8_t>(hero_at(OMNI_HERO_ITEM_FLAG), s_fake.flag);
-    poke<std::uint8_t>(hero_at(OMNI_HERO_HIDDEN), s_fake.unk);
+    poke<std::uint8_t>(hero_at(OMNI_HERO_HIDDEN), s_fake.hidden);
 }
 
 void take_press() {

@@ -432,6 +432,19 @@ static const char* host_data_dir(openrac_mod* m) {
     (void)m;
     return NULL;
 }
+static int host_on_mods_loaded(openrac_mod* m, openrac_frame_fn fn, void* user) {
+    (void)m;
+    (void)fn;
+    (void)user;
+    return OPENRAC_OK; /* (no other mod here: nothing to look for) */
+}
+static int host_service_find(openrac_mod* m, const char* name, uint32_t min_version, openrac_service* out) {
+    (void)m;
+    (void)name;
+    (void)min_version;
+    (void)out;
+    return OPENRAC_E_UNKNOWN;
+}
 static int host_hero_set_joints(openrac_mod* m, const openrac_joint_offset* joints, int count) {
     (void)m;
     (void)joints;
@@ -812,7 +825,7 @@ static void lay_out_tick(void) {
     wrf(disc->frame_scale_sq, tick_fs2);
     wrf(disc->frame_scale, pal ? 1.2f : 1.0f);
     wr32(disc->cam_option, (uint32_t)pick_int(0, 2));
-    wr32(disc->cinematic_mode, chance(4) ? 1u : 0u);
+    wr32(disc->game_mode, chance(4) ? 1u : 0u);
     wrf(disc->camera_yaw, pick_float(-3.14f, 3.14f));
     wr32(disc->follow_cam, chance(95) ? FOLLOW_CAM : 0u);
     wr16(FOLLOW_CAM + OMNI_CAMERA_KIND, chance(90) ? 0 : 2);
@@ -979,7 +992,7 @@ static void lay_out_tick(void) {
             wr32(HERO(OMNI_HERO_CONTROL_MODE), (uint32_t)(st <= 2 || st == 0x73 ? pick_int(0, 1) : 4));
             wr32(HERO(OMNI_HERO_MOBY), HERO_MOBY);
             wr8(HERO(OMNI_HERO_VEHICLE_MODE), 0);
-            wr32(disc->cinematic_mode, 0);
+            wr32(disc->game_mode, 0);
             wr32(disc->follow_cam, FOLLOW_CAM);
             wr16(FOLLOW_CAM + OMNI_CAMERA_KIND, 0);
             level_loaded = 1;
@@ -1122,7 +1135,7 @@ static void quick_landing_tick(void) {
     wrf(HERO(OMNI_HERO_POS + 4), 0.0f);
     wrf(HERO(OMNI_HERO_POS + 8), z);
     wrf(HERO(OMNI_HERO_LAST_GROUND_Z), floor);
-    wr32(disc->cinematic_mode, 0);
+    wr32(disc->game_mode, 0);
     wr32(disc->follow_cam, FOLLOW_CAM);
     wr16(FOLLOW_CAM + OMNI_CAMERA_KIND, 0);
 }
@@ -1234,6 +1247,8 @@ static void run_combo(LoadCall load, const omni_disc* d, const combo* c, uint64_
     api.moby_hide = host_moby_hide;
     api.data_dir = host_data_dir;
     api.hero_set_joints = host_hero_set_joints;
+    api.on_mods_loaded = host_on_mods_loaded;
+    api.service_find = host_service_find;
     api.on_overlay_phases = host_on_overlay_phases;
     api.button_label = host_button_label;
     api.game_data_dir = host_game_data_dir;

@@ -78,16 +78,6 @@ inline std::uint8_t game_byte_at_least(float v) {
     return static_cast<std::uint8_t>(G1_STICK_MIDDLE + std::copysign(a, v));
 }
 
-// The push the game reads from a byte (-1 .. 1, + = right or down): rac1_numbers.h's reading.
-inline float game_push(std::uint8_t b) {
-    const int offset = static_cast<int>(b) - G1_STICK_MIDDLE;
-    const int a = std::abs(offset);
-    if (a < G1_STICK_DEAD) {
-        return 0.0f;
-    }
-    return std::copysign(std::fmin(1.0f, static_cast<float>(a - G1_STICK_DEAD) / G1_STICK_RANGE), static_cast<float>(offset));
-}
-
 }  // namespace omni_controls::rac1::stick_shape
 
 #endif  // OMNI_RAC1_STICK_SHAPE_H

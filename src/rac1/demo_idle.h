@@ -5,8 +5,8 @@
 // pause menu demo (the item demo animation from the disc, demo_clip.h), whole, then eases back into
 // his own idle. Any input, another move or another item blends it out. A picture only: nothing
 // about play changes. Each weapon has its own setting.
-#ifndef G1_UYA_MOVEMENT_DEMO_IDLE_H
-#define G1_UYA_MOVEMENT_DEMO_IDLE_H
+#ifndef OMNI_RAC1_DEMO_IDLE_H
+#define OMNI_RAC1_DEMO_IDLE_H
 
 #include <string>
 
@@ -33,4 +33,4 @@ std::string trace_note();
 
 }  // namespace omni_controls::rac1::demo_idle
 
-#endif  // G1_UYA_MOVEMENT_DEMO_IDLE_H
+#endif  // OMNI_RAC1_DEMO_IDLE_H

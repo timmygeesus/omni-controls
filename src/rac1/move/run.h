@@ -204,8 +204,8 @@ static inline int omni_braking_state(int state) {
         case 0x1D:
         case G1_STATE_LOOK_RELEASE_WAIT:
         case 0x1F:
-        case 0x70:
-        case 0x71:
+        case G1_STATE_MAGNET_WRENCH:
+        case G1_STATE_MAGNET_HOP:
         case 0x72:
             return 1;
         default:

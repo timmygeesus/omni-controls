@@ -8,15 +8,18 @@
 #include "rac1/debug_view.h"
 #include "rac1/game_access.h"
 #include "rac1/world_markers.h"
+#include "rac1/move/angles.h"
 
 #include <cmath>
 #include <cstdio>
 
 namespace omni_controls::rac1::crosshair {
 
+using game::peek;
+using game::poke;
+
 namespace {
 
-openrac::Mod* s_mod = nullptr;
 bool s_draw = true;  // setting lock_camera
 bool s_grow = false;  // setting crosshair_grow
 int s_fallback = G1_FALLBACK_OFF;  // setting fallback_crosshair: the item whose crosshair it is
@@ -91,6 +94,21 @@ std::uint32_t enemy_tint() {
 }
 }  // namespace
 
+void queue_entry(openrac::gaddr queue, int n, float scale, std::uint32_t colour, int picture, float turn,
+                 openrac::gaddr owner, bool placed) {
+    const openrac::gaddr e = queue + G1_RETICLE_ENTRY * static_cast<std::uint32_t>(n);
+    poke<float>(e + G1_RETICLE_SCALE, scale);
+    poke<std::uint32_t>(e + G1_RETICLE_COLOUR, colour);
+    poke<std::int32_t>(e + G1_RETICLE_PICTURE, picture);
+    poke<float>(e + G1_RETICLE_TURN, turn);
+    poke<std::uint32_t>(e + G1_RETICLE_OWNER, owner);
+    poke<std::int16_t>(e + G1_RETICLE_PLACED, placed ? 1 : 0);
+    poke<std::int16_t>(e + G1_RETICLE_REST_A, 0);
+    poke<float>(e + G1_RETICLE_REST_B, G1_RETICLE_REST_B_VALUE);
+    poke<std::int32_t>(e + G1_RETICLE_REST_C, G1_RETICLE_REST_C_VALUE);
+    poke<std::int32_t>(queue + G1_RETICLE_COUNT, n + 1);
+}
+
 std::uint32_t colour_of(int oclass) {
     // White to red where set so (an item with no line can't tell enemies: white).
     const G1Weapon* w = g1_weapon_by_class(oclass);
@@ -110,8 +128,8 @@ void browser_update() {
     static const int prev_key = openrac::bind_from_name("Comma");
     static const int next_key = openrac::bind_from_name("Period");
     int step = 0;
-    if (s_mod->has_input() && s_mod->api().input != nullptr) {
-        const openrac::Input in = s_mod->input();
+    if (game::mod().has_input() && game::mod().api().input != nullptr) {
+        const openrac::Input in = game::mod().input();
         if (in.focused() && !in.overlay()) {
             step = (in.pressed(next_key) ? 1 : 0) - (in.pressed(prev_key) ? 1 : 0);
         }
@@ -119,7 +137,7 @@ void browser_update() {
     s_pick = (s_pick + step + G1_CROSSHAIR_COUNT) % G1_CROSSHAIR_COUNT;
     const G1Crosshair& c = k_g1_crosshairs[s_pick];
     if (step != 0) {
-        s_mod->info("Crosshair browser: picture " + std::to_string(c.picture) + " (" + c.used_by + ")");
+        game::mod().info("Crosshair browser: picture " + std::to_string(c.picture) + " (" + c.used_by + ")");
     }
     char label[160];
     std::snprintf(label, sizeof label, "Crosshair %d of %d: picture %d (%s)   , . to change   hold Strafe to see it",
@@ -145,41 +163,26 @@ void queue_reticle(openrac::gaddr queue, float frame_scale, openrac::gaddr item,
         return;
     }
     const bool spins = g1_marked(w, G1_MARK_SPINS);
-    auto m = s_mod->memory();
-    const int n = m.read<std::int32_t>(queue + 0xC0);
-    for (int i = 0; i < n && i < 3; ++i) {
-        if (m.read<std::int16_t>(queue + 0x30u * static_cast<std::uint32_t>(i) + 0x24) == 0) {
+    const int n = peek<std::int32_t>(queue + G1_RETICLE_COUNT);
+    for (int i = 0; i < n && i < G1_RETICLE_QUEUE_MOST; ++i) {
+        if (peek<std::int16_t>(queue + G1_RETICLE_ENTRY * static_cast<std::uint32_t>(i) + G1_RETICLE_PLACED) == 0) {
             return;
         }
     }
-    if (n < 0 || n >= 3) {
+    if (n < 0 || n >= G1_RETICLE_QUEUE_MOST) {
         return;
     }
-    const openrac::gaddr e = queue + 0x30u * static_cast<std::uint32_t>(n);
-    m.write<float>(e + 0x10, scale);                      // scale
     if (spins) {
-        s_spin = std::remainder(s_spin + 6.2831853f * frame_scale / 240.0f, 6.2831853f);
+        s_spin = std::remainder(s_spin + OMNI_TURN * frame_scale / 240.0f, OMNI_TURN);
     }
     std::uint32_t colour = colour_of(oclass);
     if (s_faint && s_faint_share < 1.0f) {
         colour = g1_with_opacity(colour, world_markers::crosshair_opacity() * s_faint_share);  // out of ammo
     }
-    m.write<std::uint32_t>(e + 0x14, colour);             // colour
-    m.write<std::int32_t>(e + 0x18, shown);             // reticle
-    m.write<float>(e + 0x1C, spins ? s_spin : 0.0f);     // spin
-    m.write<std::uint32_t>(e + 0x20, item);               // the weapon
-    m.write<std::int16_t>(e + 0x24, 0);                   // no place: the middle
-    m.write<std::int16_t>(e + 0x26, 0);
-    m.write<float>(e + 0x28, 1.5707964f);
-    m.write<std::int32_t>(e + 0x2C, 2);
-    m.write<std::int32_t>(queue + 0xC0, n + 1);
+    queue_entry(queue, n, scale, colour, shown, spins ? s_spin : 0.0f, item, false);  // no place: the middle
 }
 
 }  // namespace
-
-void load(openrac::Mod& mod) {
-    s_mod = &mod;
-}
 
 void set_draw(bool draw) {
     s_draw = draw;
@@ -217,7 +220,7 @@ void tick(std::uint32_t tick, bool view_on, openrac::gaddr queue, float frame_sc
           int oclass, bool on_enemy, bool faint) {
     grow_update(tick, view_on, frame_scale);
     colour_update(tick, on_enemy, view_on, faint);
-    if (s_mod == nullptr || !s_draw) {
+    if (!s_draw) {
         return;
     }
     if (s_browser) {

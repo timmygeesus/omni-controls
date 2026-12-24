@@ -5,7 +5,8 @@
 // use, then reads it again about twice a second whenever it changes, so a number changed in the file takes
 // effect within a second, with no restart. Only numbers registered with add() are in it. The launcher's
 // settings and the built-in numbers win again at the next start (the file is written afresh then).
-#pragma once
+#ifndef OMNI_RAC1_CAMERA_TUNING_H
+#define OMNI_RAC1_CAMERA_TUNING_H
 
 #include <string>
 
@@ -25,3 +26,5 @@ bool load(openrac::Mod& mod, std::string& why);
 void watch();
 
 }  // namespace omni_controls::rac1::camera_tuning
+
+#endif  // OMNI_RAC1_CAMERA_TUNING_H

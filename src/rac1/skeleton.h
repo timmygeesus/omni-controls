@@ -7,8 +7,8 @@
 // The key format (a 0x10-byte header, then a quaternion of four s16 per joint, then translation
 // records), the class's parent words and rest translations are as OpenRAC's port reads them
 // (port/scene/moby_pose.cpp).
-#ifndef G1_UYA_MOVEMENT_SKELETON_H
-#define G1_UYA_MOVEMENT_SKELETON_H
+#ifndef OMNI_RAC1_SKELETON_H
+#define OMNI_RAC1_SKELETON_H
 
 #include <algorithm>
 #include <cmath>
@@ -19,6 +19,7 @@
 
 #include "openrac/mod.hpp"
 #include "rac1/data/memory.h"
+#include "rac1/game_access.h"
 #include "rac1/throw_pose.h"
 
 namespace omni_controls::rac1::skeleton {
@@ -35,28 +36,20 @@ constexpr int kEarJoint = 41;
 constexpr int kAnkleJoint = 94;
 constexpr int kMaxJoints = 128;
 
-constexpr gaddr kRam = 0x02000000u;
+constexpr gaddr kRam = game::kRamEnd;
 constexpr gaddr kScratchpad = 0x70000000u;
-
-// The mod, set by set_mod before any read.
-inline openrac::Mod*& mod() {
-    static openrac::Mod* m = nullptr;
-    return m;
-}
-
-inline void set_mod(openrac::Mod& m) {
-    mod() = &m;
-}
 
 // ---- Game memory ----
 
+// Whether `bytes` at `a` lie in the game's memory: a skeleton's pointers are followed only where this says yes.
 inline bool ok(gaddr a, std::uint32_t bytes) {
     return a != 0 && a < kRam && bytes <= kRam - a;
 }
 
+// game::peek, with 0 for a place outside the game's memory.
 template <class T>
 T rd(gaddr a) {
-    return ok(a, sizeof(T)) ? mod()->memory().read<T>(a) : T{};
+    return ok(a, sizeof(T)) ? game::peek<T>(a) : T{};
 }
 
 // Whether `key` is a key of a class of `joints` joints: it holds a quaternion for each.
@@ -166,8 +159,8 @@ inline std::vector<JointPose> rendered_joints(gaddr moby, gaddr common, const st
             pose[j] = {own[j], own_b ? throw_pose::lerp(a, key_trans(own_b, j, rest), blend) : a};
         }
     }
-    // Moby +0x60: pose layers. Each lists the joints it blends between its own keys.
-    gaddr node = rd<gaddr>(moby + 0x60);
+    // The port's pose layers. Each lists the joints it blends between its own keys.
+    gaddr node = rd<gaddr>(moby + OMNI_MOBY_POSE_LAYERS);
     for (int count = 0; count < 6 && ok(node, 0x40); ++count, node = rd<gaddr>(node + 0x1C)) {
         const auto size = rd<std::uint16_t>(node + 2);
         const auto list = rd<gaddr>(node + 0x0C);
@@ -193,8 +186,8 @@ inline std::vector<JointPose> rendered_joints(gaddr moby, gaddr common, const st
             pose[j].position = throw_pose::lerp(pose[j].position, t, weight);
         }
     }
-    // Moby +0x64: procedural joint modifiers. Mode 0 adds a turn and translation.
-    node = rd<gaddr>(moby + 0x64);
+    // The port's procedural joint modifiers. Mode 0 adds a turn and translation.
+    node = rd<gaddr>(moby + OMNI_MOBY_JOINT_MODIFIERS);
     for (int count = 0; count < 32 && ok(node, 0x40); ++count, node = rd<gaddr>(node + 8)) {
         const auto record = rd<gaddr>(node + 4);
         if (record < kScratchpad || (record - kScratchpad) % 0x40 != 0) {
@@ -263,9 +256,9 @@ inline bool put(Part p, std::vector<openrac_joint_offset> joints) {
     if (all.empty() && was_empty) {
         return true;
     }
-    return mod()->hero_set_joints(all) || all.empty();
+    return game::mod().hero_set_joints(all) || all.empty();
 }
 
 }  // namespace omni_controls::rac1::skeleton
 
-#endif  // G1_UYA_MOVEMENT_SKELETON_H
+#endif  // OMNI_RAC1_SKELETON_H

@@ -27,8 +27,9 @@ namespace omni_controls::rac1::developer_link {
 using Used = std::vector<std::pair<std::string, std::string>>;
 
 // The start's pass only, before overlay::start: finds the data folder and adds the on-screen note's drawer. False
-// when there is no folder (the test host): the program then changes nothing.
-bool load(openrac::Mod& mod, bool trace);
+// when there is no folder (the test host): the program then changes nothing. Opt-in: game.cpp calls it only with
+// OPENRAC_UYA_MOVEMENT_DEVELOPER=1 in the environment; never called, every function below does nothing.
+bool load(openrac::Mod& mod);
 
 // The program's value for setting `key` (nullptr: it doesn't change it).
 const std::string* change_for(const char* key);

@@ -17,11 +17,11 @@
 
 namespace omni_controls::rac1::suck_cone {
 
-namespace {
+using game::hero_at;
+using game::peek;
+using game::poke;
 
-openrac::Mod* s_mod = nullptr;
-openrac::gaddr s_hero = 0;
-openrac::gaddr s_game_camera = 0;  // gCameraLvl (level data)
+namespace {
 
 constexpr std::uint32_t kFar = 0x30E0FFE0u;   // cyan: the cone
 constexpr std::uint32_t kNear = 0xFFD030E0u;  // yellow: the close-in zone
@@ -80,19 +80,9 @@ void rim(Out& o, const float apex[3], float yaw, float half_yaw, float pitch_lo,
 
 }  // namespace
 
-void load(openrac::Mod& mod, const omni_disc& disc) {
-    s_mod = &mod;
-    s_hero = disc.hero;
-    s_game_camera = disc.game_camera;
-}
-
 int lines(debug_view::Line* out, int max) {
-    if (s_mod == nullptr || s_hero == 0) {
-        return 0;
-    }
-    auto m = s_mod->memory();
-    const openrac::gaddr gun = m.read<std::uint32_t>(s_hero + OMNI_HERO_ITEM_MOBY);
-    if (m.read<std::int32_t>(s_hero + OMNI_HERO_ITEM_ID) != G1_ITEM_SUCK_CANNON || !game::valid(gun)) {
+    const openrac::gaddr gun = peek<std::uint32_t>(hero_at(OMNI_HERO_ITEM_MOBY));
+    if (peek<std::int32_t>(hero_at(OMNI_HERO_ITEM_ID)) != G1_ITEM_SUCK_CANNON || !game::valid(gun)) {
         return 0;
     }
     float apex[3];
@@ -102,15 +92,15 @@ int lines(debug_view::Line* out, int max) {
     // The aim, as the game reads it (L00 0x2DB700).
     float yaw = 0.0f;
     float pitch = 0.0f;
-    const std::int32_t state = m.read<std::int32_t>(s_hero + OMNI_HERO_STATE);
+    const std::int32_t state = peek<std::int32_t>(hero_at(OMNI_HERO_STATE));
     if (state == G1_STATE_LOOK || state == G1_STATE_LOOK_RELEASE_WAIT) {
-        const openrac::gaddr cam = s_mod->relocate_level(0, s_game_camera);
-        yaw = m.read<float>(cam + OMNI_GAME_CAMERA_YAW);
-        pitch = -m.read<float>(cam + OMNI_GAME_CAMERA_PITCH);
+        const openrac::gaddr cam = game::level_at(game::disc().game_camera);
+        yaw = peek<float>(cam + OMNI_GAME_CAMERA_YAW);
+        pitch = -peek<float>(cam + OMNI_GAME_CAMERA_PITCH);
     } else {
-        yaw = m.read<float>(s_hero + OMNI_HERO_ITEM_YAW);
-        pitch = m.read<std::int16_t>(s_hero + OMNI_HERO_ITEM_PITCH_FROM_GUN) == 1 ? m.read<float>(gun + OMNI_MOBY_PITCH)
-                                                                                   : m.read<float>(s_hero + OMNI_HERO_ITEM_PITCH);
+        yaw = peek<float>(hero_at(OMNI_HERO_ITEM_YAW));
+        pitch = peek<std::int16_t>(hero_at(OMNI_HERO_ITEM_PITCH_FROM_GUN)) == 1 ? peek<float>(gun + OMNI_MOBY_PITCH)
+                                                                                   : peek<float>(hero_at(OMNI_HERO_ITEM_PITCH));
         suck_cannon::pull_pitch(pitch);  // the camera's pitch, when suck_cannon_pull_aim gave it this tick
     }
     if (!std::isfinite(yaw) || !std::isfinite(pitch)) {

@@ -14,8 +14,11 @@
 
 /* The states the first game treats as "in a jump" for air steering. */
 static inline int omni_jump_state(int state) {
-    static const unsigned char jumps[] = {0x07, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10,
-                                          0x11, 0x12, 0x1C, 0x3C, 0x49, 0x4C, 0x5E, 0x69};
+    static const unsigned char jumps[] = {
+        G1_STATE_JUMP, G1_STATE_RUN_JUMP, G1_STATE_PACK_JUMP, G1_STATE_HIGH_JUMP, G1_STATE_UNUSED_JUMP,
+        G1_STATE_THRUSTER_HIGH_JUMP, G1_STATE_DOUBLE_JUMP, G1_STATE_HELI_HIGH_JUMP, G1_STATE_PACK_LONG_JUMP,
+        G1_STATE_WALL_JUMP, G1_STATE_WATER_JUMP, G1_STATE_LEDGE_JUMP, G1_STATE_SINK_JUMP, G1_STATE_CLANK_JUMP,
+        G1_STATE_CLANK_LEDGE_JUMP, G1_STATE_GIANT_CLANK_JUMP, G1_STATE_RESPAWN_JUMP};
     for (unsigned i = 0; i < sizeof jumps; ++i) {
         if (state == jumps[i]) {
             return 1;
@@ -59,7 +62,7 @@ typedef struct {
 } omni_long_jump_stick;
 
 static inline float omni_long_jump_asks(omni_long_jump_stick* s, float view, float across, float push) {
-    const float turn = 6.2831853f;
+    const float turn = OMNI_TURN;
     float asks = view + across;
 
     if (push <= OMNI_LONG_JUMP_PUSH) {

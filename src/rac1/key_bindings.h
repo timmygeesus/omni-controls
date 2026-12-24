@@ -29,9 +29,6 @@ namespace omni_controls::rac1::key_bindings {
 // feature's on_pad, so they read the replaced buttons.
 bool load(openrac::Mod& mod, const Bindings& buttons, bool trace, std::string& why);
 
-// The file's place, for the log ("" when the port gave the mod no folder: the defaults are used).
-const std::string& file();
-
 }  // namespace omni_controls::rac1::key_bindings
 
 #endif  // OMNI_RAC1_KEY_BINDINGS_H

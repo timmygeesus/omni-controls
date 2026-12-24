@@ -9,8 +9,8 @@
 //     face, and the legs while he stands still), each part by its own slider;
 //   * the everyday face: some of the crouch's face all the time standing, walking or running.
 //     Holding Stance shows whichever face amount is higher: the two never add up.
-#ifndef G1_UYA_MOVEMENT_THROW_SWING_H
-#define G1_UYA_MOVEMENT_THROW_SWING_H
+#ifndef OMNI_RAC1_THROW_SWING_H
+#define OMNI_RAC1_THROW_SWING_H
 
 #include "openrac/mod.hpp"
 #include "rac1/stance_throw.h"
@@ -31,7 +31,8 @@ struct Amounts {
     float ears = 0.25f;          // both ears toward his low-health droop (a layer)
     float ears_perk = 0.0f;      // both ears pricked up: the droop's change the other way
     // The Stance sprint's movement while he sprints (1 = his own, up to 2 = twice as big).
-    bool sprint = false;         // the Stance sprint is on
+    bool sprint = false;         // the sprint's movement is on (with a speed boost or without)
+    bool sprint_clip = true;     // it plays the Sprint animation (sprint_clip.h); off: the run with the numbers below
     float arm_swing = 1.35f;     // the arms' swing
     float chest_twist = 1.25f;   // the chest's twist
     float skate_left = 0.0f;     // each arm toward the ice skate's wide stance (a layer)
@@ -53,4 +54,4 @@ std::string trace_note();
 
 }  // namespace omni_controls::rac1::throw_swing
 
-#endif  // G1_UYA_MOVEMENT_THROW_SWING_H
+#endif  // OMNI_RAC1_THROW_SWING_H

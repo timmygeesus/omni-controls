@@ -2,6 +2,7 @@
 //
 // Omni Controls: a picture from the player's own OpenRAC texture pack (pack_picture.h).
 #include "rac1/pack_picture.h"
+#include "rac1/mod_files.h"
 
 #include <algorithm>
 #include <cctype>
@@ -97,6 +98,9 @@ float number(const std::string& text, float otherwise) {
         return otherwise;
     }
     const float v = std::strtof(text.c_str(), nullptr);
+    if (!std::isfinite(v)) {
+        return otherwise;
+    }
     return text.back() == '%' ? v / 100.0f : v;
 }
 
@@ -112,7 +116,7 @@ bool next_number(const char*& s, float& out, bool flag = false) {
     }
     char* end = nullptr;
     out = std::strtof(s, &end);
-    if (end == s) {
+    if (end == s || !std::isfinite(out)) {  // ("nan", "inf" or a number too big: not a place on the picture)
         return false;
     }
     s = end;
@@ -322,11 +326,13 @@ void read_gradients(const std::string& svg, std::map<std::string, Gradient>& out
             g.y2 = number(attr(head, "y2"), 0.0f);
             const std::string t = attr(head, "gradientTransform");
             float m[6] = {1, 0, 0, 1, 0, 0};
+            bool all_numbers = true;  // (a matrix with "nan" or "inf" in it moves nothing)
             if (t.rfind("matrix(", 0) == 0) {
                 const char* s = t.c_str() + 7;
                 for (float& v : m) {
                     char* end = nullptr;
                     v = std::strtof(s, &end);
+                    all_numbers = all_numbers && std::isfinite(v);
                     s = end;
                     while (*s == ',' || *s == ' ') {
                         ++s;
@@ -334,7 +340,7 @@ void read_gradients(const std::string& svg, std::map<std::string, Gradient>& out
                 }
             }
             const float det = m[0] * m[3] - m[1] * m[2];
-            if (std::fabs(det) > 1e-9f) {  // the inverse of x' = a x + c y + e, y' = b x + d y + f
+            if (all_numbers && std::fabs(det) > 1e-9f) {  // the inverse of x' = a x + c y + e, y' = b x + d y + f
                 g.inv[0] = m[3] / det;
                 g.inv[1] = -m[1] / det;
                 g.inv[2] = -m[2] / det;
@@ -432,7 +438,10 @@ void coverage(const std::vector<std::vector<Point>>& rings, int side, std::vecto
             xs.clear();
             for (const Edge& e : edges) {
                 if ((e.y0 <= y && y < e.y1) || (e.y1 <= y && y < e.y0)) {
-                    xs.emplace_back(e.x0 + (y - e.y0) * (e.x1 - e.x0) / (e.y1 - e.y0), e.up);
+                    const float x = e.x0 + (y - e.y0) * (e.x1 - e.x0) / (e.y1 - e.y0);
+                    if (std::isfinite(x)) {  // (the sort below needs every x to be a number)
+                        xs.emplace_back(x, e.up);
+                    }
                 }
             }
             std::sort(xs.begin(), xs.end());
@@ -599,14 +608,14 @@ int load(openrac::Mod& mod, const std::string& folder, const std::string& file, 
     text << in.rdbuf();
     const std::string svg = text.str();
     if (svg.empty()) {
-        why = "can't read " + path.u8string();
+        why = "can't read " + mod_files::for_log(path.u8string());
         return 0;
     }
 
     std::vector<std::uint8_t> rgba;
     std::string no;
     if (!rasterise(svg, side, rgba, no)) {
-        why = no + " in " + path.u8string();
+        why = no + " in " + mod_files::for_log(path.u8string());
         return 0;
     }
     if (upside_down) {

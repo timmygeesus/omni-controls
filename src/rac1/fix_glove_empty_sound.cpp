@@ -52,14 +52,18 @@ bool click_playing() {
     return false;
 }
 
-void use_up_presses(std::uint32_t mask) {
+// Takes `mask`'s presses out of the press history; whether there was one.
+bool use_up_presses(std::uint32_t mask) {
+    bool any = false;
     for (int back = 1; back <= OMNI_PAD_HIST_LEN; ++back) {
         const gaddr slot = ring_buttons(ring_slot(back));
         const std::uint32_t buttons = peek<std::uint32_t>(slot);
         if (buttons & mask) {
             poke<std::uint32_t>(slot, buttons & ~mask);
+            any = true;
         }
     }
+    return any;
 }
 
 void hide_held(std::uint32_t held, std::uint32_t mask) {
@@ -125,13 +129,8 @@ void after_transitions() {
     if (mask == 0) {
         return;
     }
-    for (int back = 1; back <= OMNI_PAD_HIST_LEN; ++back) {
-        const gaddr slot = ring_buttons(ring_slot(back));
-        const std::uint32_t buttons = peek<std::uint32_t>(slot);
-        if (buttons & mask) {
-            poke<std::uint32_t>(slot, buttons & ~mask);  // used up: its empty sound has played once
-            s_hold_clicked = true;                       // and the hold that follows it has had its click
-        }
+    if (use_up_presses(mask)) {  // used up: its empty sound has played once
+        s_hold_clicked = true;   // and the hold that follows it has had its click
     }
 }
 

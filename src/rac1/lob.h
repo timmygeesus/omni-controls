@@ -12,8 +12,8 @@
 //   the reach, or its end.
 // Too far for its speed: 45 degrees, its longest throw, landing short. Also the Debug arc line
 // (arc_lines, the Slash key shows and hides it): the arc a shot fired now would fly, with its shadow.
-#ifndef UYA_MOVEMENT_LOB_H
-#define UYA_MOVEMENT_LOB_H
+#ifndef OMNI_RAC1_LOB_H
+#define OMNI_RAC1_LOB_H
 
 #include "openrac/mod.hpp"
 #include "rac1/debug_view.h"
@@ -66,4 +66,4 @@ bool arc_shown();
 
 }  // namespace omni_controls::rac1::lob
 
-#endif  // UYA_MOVEMENT_LOB_H
+#endif  // OMNI_RAC1_LOB_H

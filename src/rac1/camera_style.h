@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Omni Controls: how a camera of the mod's own sits and moves (owner, 1.2.318). Each camera is one
-// line of numbers (a CameraStyle); the code that builds the view (game.cpp, "The passive camera")
+// line of numbers (a CameraStyle); the code that builds the view (game_camera.inc, "The passive camera")
 // reads them only through the style in use, never as loose numbers.
 //
 // One line today: the passive camera's (UYA's lock-strafe camera). The game's own follow camera is the

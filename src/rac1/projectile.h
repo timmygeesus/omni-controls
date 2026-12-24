@@ -5,8 +5,8 @@
 // (collision_line, as the game's shots ask it), and ending where it hits, when its life runs out or
 // when it is out of reach. It draws nothing and damages nothing: the weapon that fires it decides what
 // rides on it (the Suck Cannon: the enemy it fires, suck_cannon.cpp) and what a hit does.
-#ifndef UYA_MOVEMENT_PROJECTILE_H
-#define UYA_MOVEMENT_PROJECTILE_H
+#ifndef OMNI_RAC1_PROJECTILE_H
+#define OMNI_RAC1_PROJECTILE_H
 
 #include "openrac/mod.hpp"
 
@@ -135,4 +135,4 @@ inline void throw_45(float v[3], const float from[3], const float to[3], float f
 
 }  // namespace omni_controls::rac1::projectile
 
-#endif  // UYA_MOVEMENT_PROJECTILE_H
+#endif  // OMNI_RAC1_PROJECTILE_H

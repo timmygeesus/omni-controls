@@ -19,16 +19,13 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <memory>
-#include <sstream>
 #include <vector>
 
-#include <cmath>
-
 #include "rac1/data/memory.h"
+#include "rac1/mod_files.h"
 #include "rac1/stick_shape.h"
 #include "rac1/tags.h"
 #include "version.h"
@@ -190,9 +187,9 @@ void begin(double start, bool log, bool replay) {
             s_log << "# Omni Controls " OMNI_CONTROLS_VERSION ": the game, one line a game tick. t = seconds since the "
                      "recorder's start; the bytes are the pad report as the game got it (the replay's, while it plays).\n"
                   << "t,tick," << s_header << ",b0,b1,rx_byte,ry_byte,lx_byte,ly_byte,replay\n";
-            s_mod->info("Recorder: writing the game's log to " + s_log_path);
+            s_mod->info("Recorder: writing the game's log to " + mod_files::for_log(s_log_path));
         } else {
-            s_mod->warn("Recorder: couldn't write " + s_log_path);
+            s_mod->warn("Recorder: couldn't write " + mod_files::for_log(s_log_path));
         }
     } else if (log) {
         s_mod->info("Recorder: recording; no game log (Debug setting \"Recorder: game log\" is off)");
@@ -261,13 +258,8 @@ bool load(openrac::Mod& mod, bool log, bool replay, const std::string& header, s
     s_header = header;
     s_active = false;
     s_playing = false;
-    if (!mod.has_api_11() || mod.api().data_dir == nullptr) {  // (the test host has no folder call)
-        why = "this OpenRAC can't give the mod a folder";
-        return false;
-    }
-    const std::string dir = mod.data_dir();
+    const std::string dir = mod_files::data_folder(mod, why);
     if (dir.empty()) {
-        why = "OpenRAC gave the mod no folder";
         return false;
     }
     s_flag = (fs::u8path(dir) / "recorder.txt").u8string();
@@ -310,7 +302,5 @@ void write(const std::string& fields) {
                   static_cast<unsigned>((b >> 40) & 0xFF), s_playing.load() ? 1 : 0);
     s_log << head << fields << tail;
 }
-
-bool replaying() { return s_playing.load(); }
 
 }  // namespace omni_controls::rac1::recorder_link

@@ -55,8 +55,6 @@
 
 namespace omni_controls::rac1::bomb_glove {
 
-void hand_point(float up, float out[3]);  // below
-
 namespace {
 
 namespace hp = ::openrac::rac1;
@@ -130,15 +128,10 @@ void note_skips() {
     s_item_slot = game::valid(item) ? mod.moby_slot_of(item) : -1;
 }
 
-bool deleted(game::gaddr o) {
-    const std::uint8_t state = game::peek<std::uint8_t>(o + OMNI_MOBY_STATE);
-    return state == G1_MOBY_STATE_DELETED || state == G1_MOBY_STATE_DELETING;
-}
+using game::deleted;
 
 void place_of(game::gaddr o, float out[3]) {
-    for (std::uint32_t i = 0; i < 3; ++i) {
-        out[i] = game::peek<float>(o + OMNI_MOBY_POS + 4u * i);
-    }
+    game::peek3(o + OMNI_MOBY_POS, out);
 }
 
 void write_velocity(game::gaddr vars, const float v[3]) {
@@ -325,7 +318,7 @@ bool on_marker(std::uint32_t matrix, game::gaddr vars) {
     }
     float gap = 0.0f;
     for (std::uint32_t i = 0; i < 3; ++i) {
-        const float d = game::peek<float>(matrix + 0x30u + 4u * i) - game::peek<float>(vars + OMNI_BOMB_MARKER + 4u * i);
+        const float d = game::peek<float>(matrix + OMNI_MATRIX_PLACE + 4u * i) - game::peek<float>(vars + OMNI_BOMB_MARKER + 4u * i);
         gap += d * d;
     }
     return gap < kMarkerNear * kMarkerNear;
@@ -335,15 +328,15 @@ bool on_marker(std::uint32_t matrix, game::gaddr vars) {
 // given the red colour words before the game's draws it. The record is the callback's own, on its stack.
 template <class Original>
 void on_world_quad(Original& original, std::uint32_t quad, std::uint32_t matrix, std::int32_t mode) {
-    if ((s_red_on || s_thrown_bomb != 0) && game::reachable(quad, 0x90u) && game::reachable(matrix, 0x40u)
-        && game::peek<std::uint32_t>(quad + 0x88u) == kMarkerAlphaLo
-        && game::peek<std::uint32_t>(quad + 0x8Cu) == kMarkerAlphaHi) {
+    if ((s_red_on || s_thrown_bomb != 0) && game::reachable(quad, OMNI_QUAD_SIZE) && game::reachable(matrix, OMNI_MATRIX_SIZE)
+        && game::peek<std::uint32_t>(quad + OMNI_QUAD_ALPHA) == kMarkerAlphaLo
+        && game::peek<std::uint32_t>(quad + OMNI_QUAD_ALPHA + 4u) == kMarkerAlphaHi) {
         if ((s_red_on && on_marker(matrix, s_red_vars))
             || (s_thrown_bomb != 0 && marker_alive(s_thrown_bomb, s_thrown_vars) && on_marker(matrix, s_thrown_vars))) {
             for (std::uint32_t i = 0; i < 4; ++i) {
-                game::poke<std::uint32_t>(quad + 0x40u + 4u * i, kMarkerRed);
+                game::poke<std::uint32_t>(quad + OMNI_QUAD_COLOURS + 4u * i, kMarkerRed);
             }
-            game::poke<std::uint32_t>(quad + 0x88u, kMarkerOpaqueLo);
+            game::poke<std::uint32_t>(quad + OMNI_QUAD_ALPHA, kMarkerOpaqueLo);
         }
     }
     original(quad, matrix, mode);
@@ -483,9 +476,7 @@ void vanilla_throw(float v[3], const Pace& p, const float row[3]) {
 // The game's own unaimed throw with no enemy picked, along his first row (vanilla_throw).
 void plain_throw(float v[3], const Pace& p) {
     float row[3];
-    for (std::uint32_t i = 0; i < 3; ++i) {
-        row[i] = game::peek<float>(game::hero_at(OMNI_HERO_BASIS + 4u * i));
-    }
+    game::peek3(game::hero_at(OMNI_HERO_BASIS), row);
     vanilla_throw(v, p, row);
 }
 
@@ -505,9 +496,7 @@ bool floor_mode(game::gaddr bomb, const float from[3], const Pace& p, float poin
         return false;
     }
     float row[3];
-    for (std::uint32_t i = 0; i < 3; ++i) {
-        row[i] = game::peek<float>(game::hero_at(OMNI_HERO_BASIS + 4u * i));
-    }
+    game::peek3(game::hero_at(OMNI_HERO_BASIS), row);
     const float gx = point[0] - from[0], gy = point[1] - from[1];
     const float gap = std::sqrt(gx * gx + gy * gy);
     if (gap > 1e-3f) {
@@ -685,9 +674,7 @@ Bomb* start(game::gaddr o, game::gaddr vars, const Pace& p) {
     b->cls = game::peek<std::uint32_t>(o + OMNI_MOBY_CLASS);
     b->slot = game::mod().moby_slot_of(o);
     place_of(o, b->shot.point);
-    for (std::uint32_t i = 0; i < 3; ++i) {
-        b->shot.velocity[i] = game::peek<float>(vars + OMNI_BOMB_VELOCITY + 4u * i);  // the mod's throw
-    }
+    game::peek3(vars + OMNI_BOMB_VELOCITY, b->shot.velocity);  // the mod's throw
     b->shot.gravity = p.gravity;
     if (s_target != 0) {
         b->target = s_target;
@@ -814,6 +801,7 @@ void before_glove(std::uint32_t glove) {
     s_glove_vars = s_glove_bomb != 0 ? game::peek<std::uint32_t>(s_glove_bomb + OMNI_MOBY_DATA) : 0;
 }
 
+namespace {
 // The passive camera, not aiming: the game's own throw (its velocity in the held bomb, as the glove's update and the
 // unpick left it), its marker placed by the mod's rule (place_marker), as while aiming. The game's own marker is
 // worked out in pieces short of the curve and shifts as they move, so the two never matched (owner 1.2.344).
@@ -829,11 +817,10 @@ void unaimed_marker() {
     float from[3];
     throw_from(from);
     float v[3];
-    for (std::uint32_t i = 0; i < 3; ++i) {
-        v[i] = game::peek<float>(s_glove_vars + OMNI_BOMB_VELOCITY + 4u * i);
-    }
+    game::peek3(s_glove_vars + OMNI_BOMB_VELOCITY, v);
     place_marker(s_glove_bomb, OMNI_BOMB_MARKER, from, v, p.fall);
 }
+}  // namespace
 
 void after_glove(std::uint32_t /*glove*/) {
     if (!s_modified) {

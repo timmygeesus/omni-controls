@@ -203,7 +203,7 @@ void anim_before(bool any, const omni_tick& tick) {
     }
     const gaddr moby = peek<std::uint32_t>(hero_at(OMNI_HERO_MOBY));
     const int now_seq = moby != 0 ? peek<std::uint8_t>(moby + OMNI_MOBY_SEQ) : -1;
-    const bool blending_in = now_seq == 0xFF && peek<std::uint8_t>(moby + OMNI_MOBY_PREV_SEQ) == kThrowSeq;
+    const bool blending_in = now_seq == OMNI_SEQ_BLENDING && peek<std::uint8_t>(moby + OMNI_MOBY_PREV_SEQ) == kThrowSeq;
     if (now_seq != kThrowSeq && !blending_in) {
         return;
     }
@@ -214,7 +214,7 @@ void anim_before(bool any, const omni_tick& tick) {
     }
     const int keys = peek<std::uint8_t>(seq + OMNI_SEQ_FRAME_COUNT);
     const int cues = peek<std::uint8_t>(seq + OMNI_SEQ_TRIGGER_COUNT);
-    const gaddr list = seq + OMNI_SEQ_FRAMES + 4 * static_cast<std::uint32_t>(keys);
+    const gaddr list = game::key_word(seq, keys);
     int release = -1;  // the throw sound's place, in 16ths of a key
     for (int i = 0; i < cues; ++i) {
         const gaddr at = list + 4 * static_cast<std::uint32_t>(i);

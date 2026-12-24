@@ -309,7 +309,7 @@ static inline int omni_air_takes_square(const omni_square_view* v) {
         case G1_STATE_PACK_GLIDE:
         case G1_STATE_FALL:
         case G1_STATE_ITEM_RELEASE_FALL:
-        case 0x11:
+        case G1_STATE_WALL_JUMP:
             return 1;
         default:
             return 0;

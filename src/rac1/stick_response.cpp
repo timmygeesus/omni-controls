@@ -6,12 +6,10 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <string>
 
 #include "rac1/connect.h"
 #include "rac1/game_access.h"
 #include "rac1/stick_shape.h"
-#include "rac1/tags.h"
 
 namespace omni_controls::rac1::stick_response {
 

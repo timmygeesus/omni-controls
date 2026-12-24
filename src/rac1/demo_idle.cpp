@@ -31,13 +31,11 @@
 
 #include "openrac/mod.hpp"
 #include "rac1/connect.h"
-#include "rac1/data/addresses.h"
 #include "rac1/data/memory.h"
 #include "rac1/data/rac1_numbers.h"
 #include "rac1/data/weapons.h"
 #include "rac1/debug_view.h"
 #include "rac1/demo_clip.h"
-#include "rac1/extras.h"
 #include "rac1/tags.h"
 #include "rac1/skeleton.h"
 #include "rac1/throw_pose.h"
@@ -100,15 +98,12 @@ const Weapon* weapon_of(int item) {
 
 // ---- State ----
 
-openrac::Mod* s_mod = nullptr;
-const omni_disc* s_disc = nullptr;
 bool s_trace = false;
 std::string s_folder;       // the game's data folder (iso_data/... under it)
 bool s_browser = false;     // the demo browser's setting
 bool s_any = false;         // any demo idle on, or the browser (the frame callback is taken whatever, connect.h)
-bool s_running = false;     // the frame callback taken
+bool s_callback_taken = false;     // the frame callback taken
 int s_test = 0;             // the demo browser's demo
-int s_demo = -1;            // the demo playing
 int s_item = -1;            // the item it plays for (-1 a test: any item)
 int s_loaded = -1;          // the demo s_clip holds (-1 none)
 int s_failed = -1;          // a demo that couldn't be read (not tried again)
@@ -126,7 +121,7 @@ float s_last_w = 0.0f;
 
 void say(const std::string& text) {
     if (s_trace) {
-        s_mod->info(text);
+        game::mod().info(text);
     }
 }
 
@@ -154,7 +149,7 @@ bool load_demo(int n, int joints) {
     demo_clip::Clip clip = file_joints == joints ? demo_clip::parse(data, joints) : demo_clip::Clip{};
     if (clip.empty()) {
         s_failed = n;
-        s_mod->warn("Weapon demo idle: couldn't use item demo " + std::to_string(n) + " (" + path + ": "
+        game::mod().warn("Weapon demo idle: couldn't use item demo " + std::to_string(n) + " (" + path + ": "
                     + (packed.empty() ? std::string("not found")
                        : data.empty() ? std::string("couldn't unpack it")
                        : "made for " + std::to_string(file_joints) + " joints, he has " + std::to_string(joints))
@@ -176,11 +171,9 @@ bool load_demo(int n, int joints) {
 
 // Whether he stands still, untouched, with `item` in hand, where the idle may play.
 bool still(int state, int mode) {
-    const bool scene = s_disc->cinematic_mode != 0
-                       && rd<std::int32_t>(s_mod->relocate_level(0, s_disc->cinematic_mode)) != 0;
-    const std::uint32_t buttons = rd<std::uint32_t>(s_disc->pad + OMNI_PAD_RAW_HELD) & 0xFFFFu;
-    return state == G1_STATE_IDLE && mode == G1_MODE_IDLE && !scene && !tags::has(tags::Tag::InQuickSelect) && buttons == 0
-           && !(rd<float>(s_disc->hero + OMNI_HERO_STICK) > kStick);
+    const std::uint32_t buttons = rd<std::uint32_t>(game::pad_at(OMNI_PAD_RAW_HELD)) & 0xFFFFu;
+    return state == G1_STATE_IDLE && mode == G1_MODE_IDLE && !game::in_scene() && !tags::has(tags::Tag::InQuickSelect)
+           && buttons == 0 && !(rd<float>(game::hero_at(OMNI_HERO_STICK)) > kStick);
 }
 
 void stop(const char* why) {
@@ -270,9 +263,9 @@ bool pose(gaddr moby, float w) {
 }
 
 void tick() {
-    const gaddr hero = s_disc->hero;
+    const gaddr hero = game::disc().hero;
     const gaddr moby = rd<std::uint32_t>(hero + OMNI_HERO_MOBY);
-    if (!s_any || s_mod->loaded_level() < 0 || moby == 0 || rd<std::uint8_t>(hero + OMNI_HERO_VEHICLE_MODE) != 0) {
+    if (!s_any || game::mod().loaded_level() < 0 || moby == 0 || rd<std::uint8_t>(hero + OMNI_HERO_VEHICLE_MODE) != 0) {
         if (s_playing) {
             clear();
         }
@@ -283,7 +276,7 @@ void tick() {
         clear();
     }
     const gaddr cls = rd<std::uint32_t>(moby + OMNI_MOBY_CLASS);
-    if (const int level = s_mod->loaded_level(); level != s_level || cls != s_level_class) {
+    if (const int level = game::mod().loaded_level(); level != s_level || cls != s_level_class) {
         s_level = level;
         s_level_class = cls;
         s_parent = parents(cls);
@@ -297,7 +290,7 @@ void tick() {
     const int item = rd<std::int32_t>(hero + OMNI_HERO_ITEM_ID);
     const bool calm = still(state, mode);
 
-    float fs = rd<float>(s_mod->relocate(s_disc->frame_scale));
+    float fs = game::game_float(game::disc().frame_scale);
     if (!(fs > 0.5f && fs < 2.0f)) {
         fs = 1.0f;
     }
@@ -308,8 +301,8 @@ void tick() {
         static const int prev_key = openrac::bind_from_name("BracketLeft");
         static const int next_key = openrac::bind_from_name("BracketRight");
         int step = 0;
-        if (s_mod->has_input() && s_mod->api().input != nullptr) {
-            const openrac::Input in = s_mod->input();
+        if (game::mod().has_input() && game::mod().api().input != nullptr) {
+            const openrac::Input in = game::mod().input();
             if (in.focused() && !in.overlay()) {
                 step = (in.pressed(next_key) ? 1 : 0) - (in.pressed(prev_key) ? 1 : 0);
             }
@@ -339,7 +332,6 @@ void tick() {
             s_stopping = false;
             s_stop = 1.0f;
             s_play = throw_pose::Play{0.0f, 0};
-            s_demo = demo;
             s_item = s_browser ? -1 : item;
             say("Weapon demo idle: item demo " + std::to_string(demo) + " starts ("
                 + (s_browser ? std::string("demo browser") : std::string(weapon->name)) + "), "
@@ -402,8 +394,6 @@ std::string summary() {
 }
 
 bool load(openrac::Mod& mod, const Settings& settings, bool trace) {
-    s_mod = &mod;
-    set_mod(mod);
     bool any = false;
     for (Weapon& w : s_weapons) {
         w.on = settings.*w.setting;
@@ -415,16 +405,12 @@ bool load(openrac::Mod& mod, const Settings& settings, bool trace) {
     s_trace = trace;
     if (!connect::first()) {
         // A setting changed while playing (connect.h): the frame callback asks s_any; a demo playing stops as ever.
-        if (s_running && any) {
+        if (s_callback_taken && any) {
             say("Weapon demo idle: on" + summary());
         }
         return any;
     }
-    s_running = false;
-    s_disc = omni_find_disc(std::string(mod.version()).c_str());
-    if (s_disc == nullptr) {
-        return any;
-    }
+    s_callback_taken = false;
     if (mod.api().api_minor < 12) {
         if (any) {
             mod.warn("This OpenRAC is too old for the weapon demo idles (mod interface 1.12 or later): they are off");
@@ -442,7 +428,7 @@ bool load(openrac::Mod& mod, const Settings& settings, bool trace) {
         return any;
     }
     s_test = 0;
-    s_demo = s_item = -1;
+    s_item = -1;
     s_loaded = s_failed = -1;
     s_clip = demo_clip::Clip{};
     s_still = 0.0f;
@@ -453,7 +439,7 @@ bool load(openrac::Mod& mod, const Settings& settings, bool trace) {
     s_parent.clear();
     s_moby = 0;
     mod.on_frame([] { tick(); });  // (taken whatever the settings, connect.h: tick() asks s_any)
-    s_running = true;
+    s_callback_taken = true;
     if (any) {
         say("Weapon demo idle: on" + summary() + " (item demos from " + s_folder + ")");
     }

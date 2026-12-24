@@ -11,7 +11,6 @@
 #include "rac1/connect.h"
 #include "rac1/crosshair.h"
 #include "rac1/data/memory.h"
-#include "rac1/data/rac1_numbers.h"
 #include "rac1/data/weapons.h"
 #include "rac1/game_access.h"
 #include "rac1/lock_cam.h"
@@ -98,7 +97,7 @@ bool pending_live() {
 // Still flying: its own update ran this level tick (a shot needn't be in the live list), still its class.
 bool flying(const Shot& s) {
     return s.kind != nullptr && s.seen == s_tick && valid(s.shot) && class_of(s.shot) == s.kind->shot_class
-           && peek<std::uint8_t>(s.shot + OMNI_MOBY_STATE) < 0xFD;
+           && peek<std::uint8_t>(s.shot + OMNI_MOBY_STATE) < G1_MOBY_STATE_DELETING;
 }
 
 Shot* find(gaddr shot) {
@@ -381,8 +380,7 @@ void after_level_tick() {
         m.scale = look.size;
         if (look.by_distance && have_view) {
             const float dx = m.point[0] - view.eye[0], dy = m.point[1] - view.eye[1], dz = m.point[2] - view.eye[2];
-            const float d = std::sqrt(dx * dx + dy * dy + dz * dz) / G1_MARKER_SHRINK_DISTANCE;
-            m.scale = std::fabs(G1_MARKER_SIZE - d * G1_MARKER_SHRINK);
+            m.scale = g1_marker_scale(dx, dy, dz);
         }
         if (look.at_aim_height) {
             m.point[2] += lock_cam::aim_height(red[i].target);

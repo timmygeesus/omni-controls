@@ -120,6 +120,19 @@ gaddr ready_item() {
 gaddr level_at(std::uint32_t address) { return s_mod->relocate_level(0, address); }
 float game_float(std::uint32_t address) { return peek<float>(s_mod->relocate(address)); }
 
+bool deleted(gaddr moby) {
+    const std::uint8_t state = peek<std::uint8_t>(moby + OMNI_MOBY_STATE);
+    return state == G1_MOBY_STATE_DELETED || state == G1_MOBY_STATE_DELETING;
+}
+
+bool hero_in_level() {
+    return s_mod->loaded_level() >= 0 && peek<std::uint32_t>(hero_at(OMNI_HERO_MOBY)) != 0;
+}
+
+int scene_mode() {
+    return peek<std::int32_t>(level_at(s_disc->game_mode));
+}
+
 omni_tick read_tick() {
     omni_tick t;
     t.ft = game_float(s_disc->frame_time);

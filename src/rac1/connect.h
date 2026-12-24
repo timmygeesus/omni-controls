@@ -8,10 +8,10 @@
 // configure: read the settings, hand each file its values) runs at the start and again, at a quiet moment, whenever
 // a setting changes; it takes nothing then. A line that takes a hook or a callback asks `first()`.
 //
-// Start-only (a setting at start decides whether it is taken at all; changes count from the next start): what one
-// mod alone may hold or what changes the controller's report itself: Keep moving in Quick Select (the owner's rule:
-// no Quick Select hook when off, for other Quick Select mods), the Suck Cannon blast's hit watch, Keyboard bindings,
-// the recorder's log and replay. game.cpp k_start_only lists their settings.
+// Start-only (a setting at start decides whether it is taken at all; changes count from the next start): Keyboard
+// bindings (it takes the keyboard and its pad reports from OpenRAC at the start), Live camera tuning (its file is
+// written at the start), the recorder's log and replay (its link is made at the start). Each has "start_only" (its
+// reason) in developer-settings.json.
 #ifndef OMNI_RAC1_CONNECT_H
 #define OMNI_RAC1_CONNECT_H
 

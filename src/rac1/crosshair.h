@@ -2,8 +2,8 @@
 //
 // The crosshair drawn in the middle of the screen in the strafe mode: a picture only. Where the
 // shots go (the aiming) is lock_cam.cpp's, and never depends on anything here.
-#ifndef UYA_MOVEMENT_CROSSHAIR_H
-#define UYA_MOVEMENT_CROSSHAIR_H
+#ifndef OMNI_RAC1_CROSSHAIR_H
+#define OMNI_RAC1_CROSSHAIR_H
 
 #include <cstdint>
 
@@ -12,7 +12,11 @@
 
 namespace omni_controls::rac1::crosshair {
 
-void load(openrac::Mod& mod);
+// Writes the reticle queue's entry `n` and counts it: a picture of `scale`, `colour` and `turn` (radians) belonging to
+// `owner`; `placed` says it sits at the entry's point (the caller's to write), not in the middle of the screen. Every
+// queued crosshair and marker goes through this.
+void queue_entry(openrac::gaddr queue, int n, float scale, std::uint32_t colour, int picture, float turn,
+                 openrac::gaddr owner, bool placed);
 
 // Whether the crosshair is drawn (setting lock_camera).
 void set_draw(bool draw);
@@ -50,4 +54,4 @@ void tick(std::uint32_t tick, bool view_on, openrac::gaddr queue, float frame_sc
 
 }  // namespace omni_controls::rac1::crosshair
 
-#endif  // UYA_MOVEMENT_CROSSHAIR_H
+#endif  // OMNI_RAC1_CROSSHAIR_H

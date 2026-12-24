@@ -40,10 +40,9 @@
 
 #define G1_AIR_STICK_SPEED 5.7f          /* how fast the stick moves him in the air */
 #define G1_DOUBLE_JUMP_AIR_SPEED 3.5f    /* ...in the double jump */
-/* The standing throw (hero state 0x23, sequence 0x2C: the Bomb Glove's; item input L00 0x229100, 0x227F28): the
+/* The standing throw (hero state G1_STATE_STANDING_GLOVE_THROW, sequence 0x2C: the Bomb Glove's; item input L00 0x229100, 0x227F28): the
  * game ends it only at its animation's end (~23 ticks; the stick is ignored). Its bomb leaves the hand when the
  * hero's animation frame (OMNI_HERO_ANIM_FRAME) reaches G1_STAND_THROW_RELEASE (log 1.2.212: frame 18.0). */
-#define G1_STATE_STAND_THROW 0x23
 #define G1_STAND_THROW_RELEASE 18.0f
 #define G1_ITEM_FIRE_POLLS 7
 /* The gloves' fire case (L00 0x22906C) also fires on fire *held* (no press) while the item has been out
@@ -63,39 +62,10 @@
 #define G1_MENU_SOUND_OPEN 3
 #define G1_MENU_SOUND_PAGE 4
 #define G1_MENU_SOUND_FLAGS 17
-/* The game's 2D screen, in its own pixels: what menu widgets' rectangles (memory.h OMNI_WIDGET_RECT) are measured
-   in, and what OpenRAC's pointer (openrac_input pointer_x, pointer_y, 0..1) maps onto. */
-#define G1_SCREEN_2D_WIDTH 512.0f
-#define G1_SCREEN_2D_HEIGHT 416.0f
-/* The game mode word (addresses.h cinematic_mode with a level, boot_mode without): the pause or main menu. */
+/* The game mode word (addresses.h game_mode, with a level loaded): the pause or main menu. */
 #define G1_GAME_MODE_MENU 3
 /* ...a vendor's menu: VendorOpenMenu sets it (L00 0x29BCD0), buying or leaving puts 0 back (0x29BF4C, 0x29C30C). */
 #define G1_GAME_MODE_VENDOR 5
-/* A menu text list's font heights, in 2D pixels (render_localized_ui_entry_list): G1_LIST_LARGE_FONT, _SMALL_FONT,
-   else the normal one; a fixed row is the font and this much. */
-#define G1_LIST_FONT_LARGE 14
-#define G1_LIST_FONT_SMALL 10
-#define G1_LIST_FONT_NORMAL 12
-#define G1_LIST_FIXED_ROW_GAP 3
-/* A list row's fade fully lit (update_menu_entry_actions' cap): fade_menu_color gives the highlight colour. */
-#define G1_LIST_FADE_FULL 32000
-/* An action that makes a row drawn in its fade's colour, not grey (any but 0; a list the mod lights for show only). */
-#define G1_LIST_ACTION_SHOWN 1
-/* The prompts that only say what Cross chooses (all_text ids, PAL and NTSC): a click chooses, so the mouse drops
-   them (menu_list.cpp, menu_prompt_mouse_exit_only). */
-#define G1_TEXT_PROMPT_TOGGLE 0x4EDF
-#define G1_TEXT_PROMPT_EQUIP 0x4EEC
-#define G1_TEXT_PROMPT_SELECT 0x4F05
-#define G1_TEXT_PROMPT_SELECT_FILE 0x4F27
-/* The memory card's save list (draw_save_slot_list): G1_SAVE_SLOTS boxes from the top, each G1_SAVE_SLOT_HEIGHT high
-   (its highlight frame), one every G1_SAVE_SLOT_BODY plus the gap (50 Hz or 60 Hz), in 2D pixels. */
-#define G1_SAVE_SLOTS 5
-#define G1_SAVE_SLOT_HEIGHT 56
-#define G1_SAVE_SLOT_BODY 48
-#define G1_SAVE_SLOT_GAP_50HZ 36
-#define G1_SAVE_SLOT_GAP_60HZ 27
-/* An item grid's fixed row step: an icon's height and this much (draw_menu_item_grid, G1_GRID_FIXED_ROWS). */
-#define G1_GRID_FIXED_ROW_GAP 0.15f
 #define G1_RUN_JUMP_WINDOW 9             /* X remembered this many ticks while running */
 #define G1_IDLE_JUMP_WINDOW 7            /* ...while standing */
 #define G1_RUN_JUMP_AIR_TICKS 4          /* X still jumps this long after running off an edge */
@@ -138,6 +108,11 @@
 #define G1_ITEM_HYDRODISPLACER 22
 /* The packs on his back (hero +0x11A8). The game puts the Hydro-Pack there by itself in the water. */
 #define G1_ITEM_HELI_PACK 2
+#define G1_ITEM_THRUSTER_PACK 3
+#define G1_PACK_ON 2                    /* hero +0x11A4 (OMNI_HERO_PACK_STATE): the pack is on his back and usable */
+#define G1_ITEM_NONE 0x26               /* the item id asked for to empty his hands */
+#define G1_WRENCH_FLYING 10             /* the wrench's moby state while it flies */
+#define G1_SOUND_GLOVE_THROW 0x1A       /* the gloves' throw sound, in their class's sound table */
 #define G1_ITEM_HYDRO_PACK 4
 #define G1_ITEM_DRONE_DEVICE 24
 #define G1_ITEM_DEVASTATOR 11           /* the Devastator's item id */
@@ -236,6 +211,7 @@ enum {
     G1_STATE_RUN_JUMP = 0x9,
     G1_STATE_PACK_JUMP = 0xA,
     G1_STATE_HIGH_JUMP = 0xB,
+    G1_STATE_UNUSED_JUMP = 0xC,            /* a jump nothing starts */
     G1_STATE_THRUSTER_HIGH_JUMP = 0xD,
     G1_STATE_DOUBLE_JUMP = 0xE,
     G1_STATE_HELI_HIGH_JUMP = 0xF,
@@ -246,13 +222,17 @@ enum {
     G1_STATE_WRENCH_SLAM = 0x14,
     G1_STATE_CROUCH_SWING = 0x15,          /* the wrench throw */
     G1_STATE_ITEM_BUTTON_RELEASE_WAIT = 0x17,
+    G1_STATE_LEDGE_JUMP = 0x1C,            /* up off a ledge he hangs on */
     G1_STATE_LOOK_RELEASE_WAIT = 0x1E,
     G1_STATE_STANDING_GLOVE_THROW = 0x23,
     G1_STATE_GRAPPLE_FIRED = 0x24,         /* the Swingshot fired at a grapple point, before the pull (log 1.2.398: ~33 ticks) */
     G1_STATE_GRAPPLE_PULL = 0x25,          /* ...pulled to it (then 6, the fall) */
     G1_STATE_SWINGSHOT_LINE = 0x2C,        /* on the Swingshot's line (the owner's 1.2.396 log: 0xE -> 0x2C on catching it) */
     G1_STATE_ITEM_RELEASE_FALL = 0x2D,     /* also mid-swing on the Swingshot's line (0x2C <-> 0x2D; ends in 0, 8) */
+    G1_STATE_SINK_JUMP = 0x3C,             /* the hurt jump up out of what he sinks in */
     G1_STATE_MAGNET_WALK = 0x3F,           /* Magneboots */
+    G1_STATE_GIANT_CLANK_JUMP = 0x5E,
+    G1_STATE_RESPAWN_JUMP = 0x69,          /* the jump out of the wait after a respawn */
     G1_STATE_MAGNET_WRENCH = 0x70,
     G1_STATE_MAGNET_HOP = 0x71,
     G1_STATE_RUN_WADING = 0x73,
@@ -290,6 +270,9 @@ enum {
     G1_MODE_ATTACK = 0x6,
     G1_MODE_HURT = 0x7, /* every hit's state (0x16, 0x46, 0x56, 0x5D, 0x75, 0x76) sets it on entry (L00 0x223550) */
     G1_MODE_ITEM_RELEASE_WAIT = 0x8,
+    G1_MODE_NO_CONTROL = 0x9,   /* something else moves him, or he stands still */
+    G1_MODE_PUSHBACK = 0xA,
+    G1_MODE_UNKNOWN_B = 0xB,    /* what it is for is not known */
     G1_MODE_CROUCH = 0xC,
     G1_MODE_GRAPPLE = 0xD, /* the Swingshot pulling him to a grapple point (not on foot) */
     G1_MODE_SWING = 0xE,   /* the Swingshot swinging him on a swing point (not on foot) */

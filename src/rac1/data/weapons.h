@@ -17,11 +17,13 @@
 #ifndef OMNI_RAC1_WEAPONS_H
 #define OMNI_RAC1_WEAPONS_H
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
 
 #include "rac1/data/rac1_numbers.h"
+#include "rac1/move/angles.h"
 
 namespace omni_controls::rac1 {
 
@@ -100,7 +102,7 @@ enum G1Mark : unsigned {
     G1_MARK_LOCKS_ON = 1u << 2,     // the passive camera's lock-on is handed to the gun's own lock, which the
                                     // game only makes in first person (devastator_lock, lock_cam.cpp)
     G1_MARK_THROW_SOUND = 1u << 3,  // a glove that plays the throw sound (0x1A) on release, which a
-                                    // standing throw doubles (fix_double_glove_throw_sound, game.cpp)
+                                    // standing throw doubles (fix_double_glove_throw_sound, fix_glove_throw_sound.cpp)
     G1_MARK_CROSSHAIR_TARGET = 1u << 4,  // with crosshair_targeting, in the passive camera, its auto-aim (the
                                     // Blaster) or lock-on (the Devastator) takes only the enemy the
                                     // crosshair is on, within its reach; the game's own picks are off
@@ -227,7 +229,7 @@ constexpr int G1_BOMB_HELD = 0;         // the bomb's state (moby +0x20) in the 
 constexpr int G1_BOMB_FLYING = 1;       // ...in flight
 // A glove (G1_MARK_GLOVE_RELEASE: the Bomb 0x2C3B34..0x2C3BE4, Mine 0x2C2F40.., Doom 0x2C8EC4.., Decoy 0x2D3C8C..
 // gloves' updates, the same code) lets go of what it throws (plays sound 0x1A, takes the ammo, its moby state
-// G1_GLOVE_THROWING) in first person on the fire press, in the standing throw (G1_STATE_STAND_THROW) when his state
+// G1_GLOVE_THROWING) in first person on the fire press, in the standing throw (G1_STATE_STANDING_GLOVE_THROW) when his state
 // timer (hero +0x198) is G1_GLOVE_STAND_RELEASE, and while the item's animation runs (moving, in the air) when its
 // ticks (hero +0x1BC) are G1_GLOVE_MOVING_RELEASE: NTSC ticks, through 0x1FEED0. Only on those exact ticks.
 constexpr int G1_GLOVE_THROWING = 3;
@@ -404,6 +406,12 @@ constexpr float G1_FACING_ANGLE = 0x1.41b2f8p-3f;  // 0.15708 radians (9 degrees
 constexpr float G1_MARKER_SIZE = 0.9f;
 constexpr float G1_MARKER_SHRINK = 0.65f;
 constexpr float G1_MARKER_SHRINK_DISTANCE = 50.0f;
+// A green marker's size at (dx, dy, dz) from the camera's eye: |G1_MARKER_SIZE - G1_MARKER_SHRINK x the distance /
+// shrink_distance| (the R.Y.N.O.'s markers have their own distance, G1_RYNO_MARKER_SHRINK_DISTANCE).
+inline float g1_marker_scale(float dx, float dy, float dz, float shrink_distance = G1_MARKER_SHRINK_DISTANCE) {
+    const float d = std::sqrt(dx * dx + dy * dy + dz * dz) / shrink_distance;
+    return std::fabs(G1_MARKER_SIZE - d * G1_MARKER_SHRINK);
+}
 
 // The crosshair rule (crosshair.cpp; the owner, 1.2.255): in the strafe mode, an item in hand shows the
 // crosshair the original game gives it (its line below, in the game's colour, never spinning), and an
@@ -454,6 +462,7 @@ constexpr unsigned G1_DEVASTATOR_COOLDOWN = 0x00;     // s32, 0: ready
 constexpr unsigned G1_DEVASTATOR_LOCK = 0x10;         // u32: the locked enemy's moby, 0 none
 constexpr unsigned G1_DEVASTATOR_LOCK_TICKS = 0x14;   // s32: ticks it is kept
 constexpr unsigned G1_DEVASTATOR_LOCK_HEIGHT = 0x18;  // f32: where on it, over its place
+constexpr float G1_DEVASTATOR_LOCK_TIME = 20.0f;      // the ticks the gun keeps a lock (at 60 a second)
 
 // A Devastator missile (class G1_CLASS_DEVASTATOR_MISSILE; Moby_GoldDevastatorMissile_Update L00 0x2B1688, spawned by
 // SpawnMissile 0x2B0F58): its target in its variables (the homing reads only this, 0x2B17C4), and how its flight
@@ -621,7 +630,15 @@ constexpr unsigned G1_RETICLE_SCALE = 0x10;
 constexpr unsigned G1_RETICLE_COLOUR = 0x14;
 constexpr unsigned G1_RETICLE_PICTURE = 0x18;
 constexpr unsigned G1_RETICLE_TURN = 0x1C;
+constexpr unsigned G1_RETICLE_OWNER = 0x20;   // u32: the moby it belongs to (the weapon in hand)
 constexpr unsigned G1_RETICLE_PLACED = 0x24;
+constexpr unsigned G1_RETICLE_POINT_W = 0x0C;  // f32: the point's fourth number
+// The entry's last three fields, always written the same way (what each is for isn't known):
+constexpr unsigned G1_RETICLE_REST_A = 0x26;   // s16: 0
+constexpr unsigned G1_RETICLE_REST_B = 0x28;   // f32: a quarter turn
+constexpr unsigned G1_RETICLE_REST_C = 0x2C;   // s32: 2
+constexpr float G1_RETICLE_REST_B_VALUE = 1.5707964f;
+constexpr int G1_RETICLE_REST_C_VALUE = 2;
 
 // The Swingshot's targets, one line each (swingshot.cpp). The game looks for them each tick the Swingshot is
 // in hand (its item input, case 12, L00 0x228C78): swing targets at 0x222668 (pick: hero +0x990), grapple
@@ -815,7 +832,7 @@ constexpr const G1MarkerLook& g1_marker_look(const G1Weapon* w) {
 // Its lock-on cone round the crosshair's line, radians from the screen's middle (0: the line alone): its
 // controller's when `controller`.
 constexpr float g1_cone(const G1Weapon* w, bool controller) {
-    return w != nullptr ? (controller ? w->pad_cone : w->cone) * 0.017453292f : 0.0f;
+    return w != nullptr ? (controller ? w->pad_cone : w->cone) * OMNI_RAD_PER_DEG : 0.0f;
 }
 
 // How it targets outside strafing (an item with no line: the game's own).

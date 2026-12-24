@@ -377,14 +377,32 @@
       "description": "A fired enemy leaves already in its flying pose (curled up, for those that curl), never changing after. Looks only. Off: it starts in its in-gun pose and changes just after leaving. Needs Modified Suck Cannon."
     },
     {
+      "key": "suck_cannon_spin_way",
+      "name": "Suck Cannon: fired enemies turn",
+      "section": "Weapons",
+      "type": "choice",
+      "default": "clockwise",
+      "description": "How a fired enemy turns as it flies. Spin clockwise: round the way the camera looks, clockwise as you see it. Roll forward: head over heels (top going forward and down). How fast: Suck Cannon: fired enemies turn (turns a second). Looks only. Needs Modified Suck Cannon.",
+      "choices": [
+        {
+          "value": "clockwise",
+          "name": "Spin clockwise"
+        },
+        {
+          "value": "roll_forward",
+          "name": "Roll forward"
+        }
+      ]
+    },
+    {
       "key": "suck_cannon_spin_speed",
-      "name": "Suck Cannon: fired enemies roll (turns a second)",
+      "name": "Suck Cannon: fired enemies turn (turns a second)",
       "section": "Weapons",
       "type": "int",
       "default": 4,
       "min": 0,
       "max": 8,
-      "description": "Fired enemies front-roll as they fly (top going forward and down), this many turns a second. 0: no roll. Looks only. Needs Modified Suck Cannon. Default: 4."
+      "description": "Fired enemies turn as they fly, this many turns a second, the way Suck Cannon: fired enemies turn says. 0: no turning. Looks only. Needs Modified Suck Cannon. Default: 4."
     },
     {
       "key": "suck_cannon_arc",
@@ -569,6 +587,14 @@
       "description": "How fast the catch plays at the end of the Ready + Wrench throw (and Strafe + Wrench), standing or moving: 100 its own speed, 150 (default) 1.5 times, 300 3 times. The whole catch still plays. (The throw always plays 1.5 times as fast, the wait while it flies at its own speed.) Needs Crouch on Ready or Strafe wrench throw. Default: 150."
     },
     {
+      "key": "sprint_animation",
+      "name": "Ready sprint: Sprint animation",
+      "section": "Animations",
+      "type": "bool",
+      "default": true,
+      "description": "The sprint plays the Sprint animation, in step with his run (an animation named Sprint from another mod is used in place of the mod's own). With Ready pose off only its arms play. Off: his run changed by the four sliders below, which with it on count only while he walks. Default: on."
+    },
+    {
       "key": "r1_sprint_arm_swing",
       "name": "Ready sprint: arm swing (%)",
       "section": "Animations",
@@ -635,14 +661,6 @@
       "description": "A corner box: Ratchet's state, speed, stick, whether strafing and the aim camera are on, the item in hand and the mod's last action (a plain jump, a wrench chain...). Changes nothing."
     },
     {
-      "key": "trace",
-      "name": "Trace",
-      "section": "Debug",
-      "type": "bool",
-      "default": true,
-      "description": "For bug reports: writes what the mod does to the game's log (state, weapon and level changes). Press ] the moment something looks wrong: it writes MARK with a snapshot and the two seconds either side, easy to find."
-    },
-    {
       "key": "trace_frames",
       "name": "Trace every frame",
       "section": "Debug",
@@ -704,7 +722,7 @@
       "section": "Debug",
       "type": "bool",
       "default": false,
-      "description": "Testing: F9 toggles infinite Suck Cannon ammo: a fired enemy still hits and blasts where it lands but returns to the gun instead of bursting. Suck up an enemy first. Needs Modified Suck Cannon."
+      "description": "Testing: the End key toggles infinite Suck Cannon ammo: a fired enemy still hits and blasts where it lands but returns to the gun instead of bursting. Suck up an enemy first. Needs Modified Suck Cannon."
     },
     {
       "key": "camera_tuning",

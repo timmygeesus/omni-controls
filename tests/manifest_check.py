@@ -101,6 +101,18 @@ def check_fallback_crosshair() -> list[str]:
     return [] if choices == code else [f"fallback_crosshair choices {choices}, but the code has {code}"]
 
 
+def check_spin_ways() -> list[str]:
+    # "Suck Cannon: fired enemies turn": its choices are the lines of k_spin_ways (suck_cannon.cpp), the first the default.
+    source = (SRC / "rac1" / "suck_cannon.cpp").read_text(encoding="utf-8")
+    table = re.search(r"k_spin_ways\[\] = \{(.*?)\n\};", source, re.S)
+    code = re.findall(r'\{SpinWay::\w+, "(\w+)"', table.group(1) if table else "")
+    setting = SETTINGS["suck_cannon_spin_way"]
+    choices = [c["value"] for c in setting["choices"]]
+    if choices != code:
+        return [f"suck_cannon_spin_way choices {choices}, but the code has {code}"]
+    return [] if setting["default"] == code[0] else [f"suck_cannon_spin_way default {setting['default']!r}, the code's is {code[0]!r}"]
+
+
 def check_presets() -> list[str]:
     # None since 1.2.530 (owner: every default is Modern's); a preset brought back may set only player settings.
     problems = []
@@ -131,12 +143,14 @@ def check_neighbours() -> list[str]:
     conflicts = sorted(c["id"] for c in MANIFEST.get("conflicts", []))
     want = ["lock-strafe", "rac1-no-crouch", "rac1-throw-swing", "uya-movement"]
     problems = [] if conflicts == want else [f"conflicts {conflicts}, expected {want}"]
-    if MANIFEST.get("multiplayer") != "input":
-        problems.append("multiplayer should be input")
+    # It changes speed, jumps, targeting and weapons: the same for everyone in a party (the camera's and the crosshairs'
+    # own settings are each player's: "multiplayer": "own").
+    if MANIFEST.get("multiplayer") != "gameplay":
+        problems.append("multiplayer should be gameplay")
     return problems
 
 
-CHECKS = [check_identity, check_games, check_settings, check_fallback_crosshair, check_presets, check_hooks, check_neighbours]
+CHECKS = [check_identity, check_games, check_settings, check_fallback_crosshair, check_spin_ways, check_presets, check_hooks, check_neighbours]
 
 
 def main() -> int:

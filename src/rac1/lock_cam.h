@@ -3,8 +3,8 @@
 // Crosshairs and aiming at the screen's middle, implemented in lock_cam.cpp. In the passive camera (tag
 // PassiveCamera) the weapon in hand shows its first-person crosshair, and the guns aim at the middle of
 // the screen (owner, 1.2.307: they belong to the passive camera, not to strafing).
-#ifndef UYA_MOVEMENT_LOCK_CAM_H
-#define UYA_MOVEMENT_LOCK_CAM_H
+#ifndef OMNI_RAC1_LOCK_CAM_H
+#define OMNI_RAC1_LOCK_CAM_H
 
 #include <cstdint>
 #include <string>
@@ -31,10 +31,11 @@ void set_frame_scale(float frame_scale);
 // With the crosshair targeting on (it needs the passive camera) this is the passive camera.
 void set_on(bool on);
 
-// Target reticles (setting target_reticles): 0 shown (the game's), 1 hidden (the same lock-on, its
-// markers not drawn: weapon_marker only marks; owner 1.2.529), 2 off (no lock-on: game.cpp takes the
+// Target reticles (setting target_reticles): Shown (the game's), Hidden (the same lock-on, its
+// markers not drawn: weapon_marker only marks; owner 1.2.529), Off (no lock-on: game.cpp takes the
 // target picks; and no markers).
-void set_reticles(int mode);
+enum class Reticles : int { Shown = 0, Hidden = 1, Off = 2 };
+void set_reticles(Reticles mode);
 
 // Auto-aim on the crosshair's enemy, one weapon at a time (each modified weapon's setting, game.cpp
 // k_crosshair_aim; was the one setting crosshair_targeting until 1.2.527): in the passive camera, a weapon marked
@@ -109,6 +110,7 @@ void set_facing_aim(bool on);
 // weapon in hand can't fire (no ammo, just come out, its wait after a shot, a state it doesn't fire from) it gets no
 // green marker. Waits under a quarter second (the Blaster's) don't count. The red crosshair doesn't ask it (owner: red
 // while reloading 1.2.547, out of ammo 1.2.548; it asked this rule 1.2.505-1.2.546).
+
 // Debug view "Lock-on cone" (setting lock_on_cone): the cone of the item in his hand as lines (rings along it and its
 // sides, green), from just ahead of the eye to as far as it reaches; none when the item has no cone (0).
 int cone_lines(debug_view::Line* out, int max);
@@ -207,4 +209,4 @@ const AimRecord& last_aim();              // guns or the wrench in hand, or just
 
 }  // namespace omni_controls::rac1::lock_cam
 
-#endif  // UYA_MOVEMENT_LOCK_CAM_H
+#endif  // OMNI_RAC1_LOCK_CAM_H

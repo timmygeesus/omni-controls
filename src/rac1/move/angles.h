@@ -10,6 +10,10 @@
 
 #define OMNI_PI 3.14159265358979f
 #define OMNI_HALF_PI 1.5707963267949f
+/* The same numbers as the code writes them where it turns and converts (floats: one name, one literal). */
+#define OMNI_TURN 6.2831853f           /* a full turn, in radians */
+#define OMNI_DEG_PER_RAD 57.29578f     /* radians x this = degrees; degrees / this = radians */
+#define OMNI_RAD_PER_DEG 0.017453292f  /* degrees x this = radians */
 
 /* An angle brought into (-pi, pi]. */
 static inline float omni_wrap_angle(float a) {

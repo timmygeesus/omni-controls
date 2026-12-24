@@ -15,6 +15,7 @@
 #include <string>
 
 #include "openrac/mod.hpp"
+#include "rac1/move/angles.h"
 
 namespace omni_controls::rac1::debug_view {
 
@@ -39,7 +40,7 @@ struct Sphere {
 // Where on ring `ring` (0-2) a point `turn` of the way round (0-1) is in the level: one place for the drawing and the
 // hiding test.
 inline void sphere_point(const Sphere& s, int ring, float turn, float out[3]) {
-    const float a = 6.2831853f * turn;
+    const float a = OMNI_TURN * turn;
     out[0] = s.centre[0];
     out[1] = s.centre[1];
     out[2] = s.centre[2];

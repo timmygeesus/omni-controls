@@ -94,7 +94,7 @@ bool movement_on();
 // The start: every piece of state back to nothing (the load test loads the mod several times).
 void reset();
 // The start, once the hooks are taken: the game's own entry for state changes (a standing throw giving way).
-void connect(openrac::Mod& mod, bool disc_known);
+void connect(openrac::Mod& mod);
 
 // His movement (Hero_UpdateMovement, extras' hook), before the game's: `on`, the movement parts on and he is there;
 // `first`, the state's first tick; `strafe_landing`, on a jump's landing ticks while strafing (extras).

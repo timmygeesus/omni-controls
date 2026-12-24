@@ -14,8 +14,8 @@
 
 #include "openrac/keys.h"
 #include "rac1/data/memory.h"
-#include "rac1/data/rac1_numbers.h"
 #include "rac1/game_access.h"
+#include "rac1/mod_files.h"
 #include "rac1/stick_shape.h"
 #include "rac1/tags.h"
 
@@ -95,14 +95,7 @@ int pressure_slot(std::uint32_t button) {
     }
 }
 
-std::string trim(const std::string& s) {
-    const auto a = s.find_first_not_of(" \t\r\n");
-    if (a == std::string::npos) {
-        return "";
-    }
-    const auto b = s.find_last_not_of(" \t\r\n");
-    return s.substr(a, b - a + 1);
-}
+using mod_files::trim;
 
 // Sets an action's keys from text ("KeyF" or "KeyF, MouseMiddle" or ""). Unknown names are skipped
 // and told in the log.
@@ -362,8 +355,6 @@ void on_report(int port, std::uint8_t* report, int size) {
 
 }  // namespace
 
-const std::string& file() { return s_file; }
-
 bool load(openrac::Mod& mod, const Bindings& buttons, bool trace, std::string& why) {
     s_mod = &mod;
     s_trace = trace;
@@ -398,15 +389,15 @@ bool load(openrac::Mod& mod, const Bindings& buttons, bool trace, std::string& w
             std::ofstream out(fs::u8path(s_file), std::ios::binary);
             out << default_text();
             if (!out) {
-                mod.warn("Keyboard bindings: couldn't write " + s_file + "; the default keys are used.");
+                mod.warn("Keyboard bindings: couldn't write " + mod_files::for_log(s_file) + "; the default keys are used.");
             }
         }
         s_file_time = fs::last_write_time(fs::u8path(s_file), e);
         if (!read_file()) {
-            mod.warn("Keyboard bindings: couldn't read " + s_file + "; the default keys are used.");
+            mod.warn("Keyboard bindings: couldn't read " + mod_files::for_log(s_file) + "; the default keys are used.");
         }
     }
-    mod.info("Keyboard bindings from " + (s_file.empty() ? std::string("the defaults") : s_file) + ": " + describe());
+    mod.info("Keyboard bindings from " + (s_file.empty() ? std::string("the defaults") : mod_files::for_log(s_file)) + ": " + describe());
 
     mod.on_pad([](int port, std::uint8_t* report, int size) { on_report(port, report, size); });
     mod.on_frame([] { watch_file(); });

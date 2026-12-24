@@ -14,6 +14,7 @@
 #include "rac1/keeps_target.h"
 #include "rac1/swingshot.h"
 #include "rac1/tags.h"
+#include "rac1/move/angles.h"
 
 #include <cmath>
 #include <cstdio>
@@ -21,27 +22,24 @@
 
 namespace omni_controls::rac1::lock_cam {
 
+using game::hero_at;
+using game::peek;
+using game::poke;
+
 namespace {
 
-openrac::Mod* s_mod = nullptr;
 bool s_trace = false;
-openrac::gaddr s_hero = 0;
 openrac::gaddr s_queue = 0;
 bool s_on = false;
 
 void say(const char* text) {
     if (s_trace) {
-        s_mod->info(text);
+        game::mod().info(text);
     }
 }
 
 }  // namespace
 
-namespace {
-// The ammo counts (weapon_ammo_counts), by disc. (The level's mobys: game::each_live_moby.)
-openrac::gaddr s_ammo = 0;
-openrac::gaddr s_weapon_gold = 0;  // the gold flags, a byte an item (0: not known on this disc)
-}  // namespace
 
 // The game's moby_point_position: where a point of a model is in the world, as the weapons ask for
 // their muzzle (point 0) when they fire. Found at load; null on a port without it.
@@ -49,12 +47,8 @@ using MobyPointCall = void (*)(std::uint32_t moby, std::int32_t point, std::uint
 MobyPointCall s_moby_point = nullptr;
 
 void load(openrac::Mod& mod, bool trace, const omni_disc& disc) {
-    s_mod = &mod;
     s_moby_point = disc.moby_point ? mod.function<MobyPointCall>(disc.moby_point) : nullptr;
-    s_ammo = disc.weapon_ammo;
-    s_weapon_gold = disc.weapon_gold;
     s_trace = trace;
-    s_hero = disc.hero;
     s_on = false;
 }
 
@@ -96,18 +90,19 @@ void set_on(bool on_now) {
 }
 
 
-int s_reticles = 0;  // 0 shown, 1 hidden, 2 off (lock_cam.h)
+Reticles s_reticles = Reticles::Shown;  // (lock_cam.h)
 
-void set_reticles(int mode) {
+void set_reticles(Reticles mode) {
     s_reticles = mode;
 }
 
+constexpr int kItemIds = 64;  // item ids are under this (the tables by item id below)
+
 // Each item's crosshair targeting (lock_cam.h set_crosshair_targeting), by item id.
-constexpr int kItemsMost = 64;
-bool s_crosshair_targeting[kItemsMost] = {};
+bool s_crosshair_targeting[kItemIds] = {};
 
 void set_crosshair_targeting(int item, bool on) {
-    if (item >= 0 && item < kItemsMost) {
+    if (item >= 0 && item < kItemIds) {
         s_crosshair_targeting[item] = on;
     }
 }
@@ -138,7 +133,7 @@ namespace {
 float cone_now(const G1Weapon* w) {
     const bool pad = game::on_controller();
     if (g1_marked(w, G1_MARK_PLAYER_CONE)) {
-        return (pad ? s_pad_cone : s_mouse_cone) * 0.017453292f;
+        return (pad ? s_pad_cone : s_mouse_cone) * OMNI_RAD_PER_DEG;
     }
     return g1_cone(w, pad);
 }
@@ -155,6 +150,13 @@ void set_laser_marker(bool on) {
 namespace {
 
 constexpr float kGunHeight = 1.0f;
+
+// His middle: his place, kGunHeight over his feet (where the shared aiming rule measures from).
+void his_middle(float out[3]) {
+    out[0] = peek<float>(hero_at(OMNI_HERO_POS));
+    out[1] = peek<float>(hero_at(OMNI_HERO_POS) + 4);
+    out[2] = peek<float>(hero_at(OMNI_HERO_POS) + 8) + kGunHeight;
+}
 constexpr float kMaxBend = 1.3962634f;            // 80 degrees, UYA's limit
 
 // The weapons that aim at their crosshair's point while strafing (their shots along the middle of
@@ -167,21 +169,20 @@ bool aims_at_crosshair(const G1Weapon* w) {
 // What the weapons may aim at (enemies and crates), an enemy as the game itself tells one, and
 // whether it is dead (data/weapons.h has the game's rules).
 bool is_aim_target(openrac::gaddr o) {
-    return (s_mod->memory().read<std::uint16_t>(o + OMNI_MOBY_FLAGS) & G1_MOBY_FLAG_AIM_TARGET) != 0;
+    return (peek<std::uint16_t>(o + OMNI_MOBY_FLAGS) & G1_MOBY_FLAG_AIM_TARGET) != 0;
 }
 bool is_enemy(openrac::gaddr o) {
-    auto m = s_mod->memory();
-    if ((m.read<std::uint16_t>(o + OMNI_MOBY_FLAGS) & G1_MOBY_FLAG_TARGET_RECORD) == 0 || !is_aim_target(o)) {
+    if ((peek<std::uint16_t>(o + OMNI_MOBY_FLAGS) & G1_MOBY_FLAG_TARGET_RECORD) == 0 || !is_aim_target(o)) {
         return false;
     }
-    const openrac::gaddr vars = m.read<std::uint32_t>(o + OMNI_MOBY_DATA);
-    const openrac::gaddr record = game::valid(vars) ? m.read<std::uint32_t>(vars) : 0;
-    const openrac::gaddr cls = m.read<std::uint32_t>(o + OMNI_MOBY_CLASS);
-    return game::valid(record) && !(m.read<float>(record) < 0.0f) && game::valid(cls)
-           && m.read<std::int16_t>(cls + OMNI_CLASS_KIND) == G1_CLASS_KIND_ENEMY;
+    const openrac::gaddr vars = peek<std::uint32_t>(o + OMNI_MOBY_DATA);
+    const openrac::gaddr record = game::valid(vars) ? peek<std::uint32_t>(vars) : 0;
+    const openrac::gaddr cls = peek<std::uint32_t>(o + OMNI_MOBY_CLASS);
+    return game::valid(record) && !(peek<float>(record) < 0.0f) && game::valid(cls)
+           && peek<std::int16_t>(cls + OMNI_CLASS_KIND) == G1_CLASS_KIND_ENEMY;
 }
 bool is_dead(openrac::gaddr o) {
-    return (s_mod->memory().read<std::uint8_t>(o + OMNI_MOBY_STATE) & G1_MOBY_STATE_DEAD) != 0;
+    return (peek<std::uint8_t>(o + OMNI_MOBY_STATE) & G1_MOBY_STATE_DEAD) != 0;
 }
 
 float s_frame_scale = 1.0f;
@@ -234,7 +235,7 @@ int s_ready_item = -1;  // ...the item it was marked for
 bool s_green_marker = false;
 
 bool homing_rule(int item) {
-    return item >= 0 && item < kItemsMost && s_crosshair_targeting[item] && s_reticles != 2;
+    return item >= 0 && item < kItemIds && s_crosshair_targeting[item] && s_reticles != Reticles::Off;
 }
 
 // Whether the weapon targets the crosshair's enemy instead of the game's own pick: its line is marked
@@ -246,11 +247,10 @@ bool loaded(const G1Weapon* w) {
     if (w == nullptr || g1_marked(w, G1_MARK_NO_AMMO)) {
         return true;
     }
-    auto m = s_mod->memory();
     if (g1_marked(w, G1_MARK_AMMO_HELD)) {
-        return m.read<std::int32_t>(s_hero + OMNI_HERO_CARRIED_COUNT) > 0;
+        return peek<std::int32_t>(hero_at(OMNI_HERO_CARRIED_COUNT)) > 0;
     }
-    return s_ammo == 0 || m.read<std::int32_t>(s_ammo + 4u * static_cast<std::uint32_t>(w->item)) > 0;
+    return game::disc().weapon_ammo == 0 || peek<std::int32_t>(game::disc().weapon_ammo + 4u * static_cast<std::uint32_t>(w->item)) > 0;
 }
 
 // Whether the weapon's crosshair is the faint one (the faint crosshair rule, weapons.h): out of ammo, nothing else.
@@ -267,34 +267,33 @@ bool ready_now(const G1Weapon* w) {
     if (r == nullptr) {
         return true;
     }
-    auto m = s_mod->memory();
-    if (s_hero == 0 || m.read<std::int32_t>(s_hero + OMNI_HERO_ITEM_ID) != w->item) {
+    if (peek<std::int32_t>(hero_at(OMNI_HERO_ITEM_ID)) != w->item) {
         return false;  // not in hand yet (the crosshair of a coming weapon)
     }
-    if (r->use_lock && m.read<std::uint8_t>(s_hero + OMNI_HERO_ITEM_USE_LOCKED) != 0) {
+    if (r->use_lock && peek<std::uint8_t>(hero_at(OMNI_HERO_ITEM_USE_LOCKED)) != 0) {
         return false;
     }
     if (r->out_ticks) {
         const omni_tick tick = game::read_tick();
-        if (m.read<std::int32_t>(s_hero + OMNI_HERO_ITEM_OUT_TICKS) <= omni_g1_ticks(G1_READY_OUT_TICKS, &tick)) {
+        if (peek<std::int32_t>(hero_at(OMNI_HERO_ITEM_OUT_TICKS)) <= omni_g1_ticks(G1_READY_OUT_TICKS, &tick)) {
             return false;
         }
     }
-    const openrac::gaddr gun = m.read<std::uint32_t>(s_hero + OMNI_HERO_ITEM_MOBY);
+    const openrac::gaddr gun = peek<std::uint32_t>(hero_at(OMNI_HERO_ITEM_MOBY));
     if (!game::valid(gun)) {
         return false;
     }
     if (r->states != 0) {
-        const unsigned state = m.read<std::uint8_t>(gun + OMNI_MOBY_STATE);
+        const unsigned state = peek<std::uint8_t>(gun + OMNI_MOBY_STATE);
         if (state >= 32 || (r->states & (1u << state)) == 0) {
             return false;
         }
     }
     if (r->wait >= 0) {
-        const openrac::gaddr vars = m.read<std::uint32_t>(gun + OMNI_MOBY_DATA);
+        const openrac::gaddr vars = peek<std::uint32_t>(gun + OMNI_MOBY_DATA);
         // The gun's update takes a tick off its wait before it checks it is 0 (weapons.h), and this is asked before that
         // update: with 1 left it can fire this tick (the fire button held down does).
-        if (!game::valid(vars) || m.read<std::int32_t>(vars + static_cast<std::uint32_t>(r->wait)) > 1) {
+        if (!game::valid(vars) || peek<std::int32_t>(vars + static_cast<std::uint32_t>(r->wait)) > 1) {
             return false;
         }
     }
@@ -304,17 +303,13 @@ bool ready_now(const G1Weapon* w) {
 // Whether the gun in hand is in its launch states (its ready line's `launch`: after the fire press, its shot not yet
 // left).
 bool in_launch() {
-    if (s_mod == nullptr || s_hero == 0) {
-        return false;
-    }
-    auto m = s_mod->memory();
-    const int id = m.read<std::int32_t>(s_hero + OMNI_HERO_ITEM_ID);
+    const int id = peek<std::int32_t>(hero_at(OMNI_HERO_ITEM_ID));
     const G1Ready* r = g1_ready(id);
-    const openrac::gaddr gun = m.read<std::uint32_t>(s_hero + OMNI_HERO_ITEM_MOBY);
+    const openrac::gaddr gun = peek<std::uint32_t>(hero_at(OMNI_HERO_ITEM_MOBY));
     if (r == nullptr || r->launch == 0 || !game::valid(gun)) {
         return false;
     }
-    const unsigned state = m.read<std::uint8_t>(gun + OMNI_MOBY_STATE);
+    const unsigned state = peek<std::uint8_t>(gun + OMNI_MOBY_STATE);
     return state < 32 && (r->launch & (1u << state)) != 0;
 }
 
@@ -326,7 +321,7 @@ openrac::gaddr launch_mark() {
     if (s_ready_mark == 0) {
         return 0;
     }
-    const int id = s_mod->memory().read<std::int32_t>(s_hero + OMNI_HERO_ITEM_ID);
+    const int id = peek<std::int32_t>(hero_at(OMNI_HERO_ITEM_ID));
     const G1Weapon* w = g1_weapon_by_item(id);
     return id == s_ready_item && live_target(w, s_ready_mark) ? s_ready_mark : 0;
 }
@@ -367,7 +362,7 @@ openrac::gaddr moby_in_slot(int slot) {
     openrac::gaddr found = 0;
     if (slot >= 0) {
         game::each_live_moby([&](openrac::gaddr o) {
-            if (s_mod->moby_slot_of(o) == slot) {
+            if (game::mod().moby_slot_of(o) == slot) {
                 found = o;
                 return false;
             }
@@ -377,6 +372,7 @@ openrac::gaddr moby_in_slot(int slot) {
     return found;
 }
 
+namespace {
 // Whether `o` is still one of the level's live mobys (a lock kept across a level change isn't).
 bool moby_live(openrac::gaddr o) {
     bool live = false;
@@ -386,17 +382,17 @@ bool moby_live(openrac::gaddr o) {
     });
     return live;
 }
+}  // namespace
 
 bool moby_sphere(openrac::gaddr o, float centre[3], float& radius) {
-    auto m = s_mod->memory();
     float place[3];
     float gap = 0.0f;
     for (std::uint32_t k = 0; k < 3; ++k) {
-        place[k] = m.read<float>(o + OMNI_MOBY_POS + 4u * k);
-        centre[k] = m.read<float>(o + OMNI_MOBY_BSPHERE + 4u * k) / OMNI_MOBY_BSPHERE_SCALE;
+        place[k] = peek<float>(o + OMNI_MOBY_POS + 4u * k);
+        centre[k] = peek<float>(o + OMNI_MOBY_BSPHERE + 4u * k) / OMNI_MOBY_BSPHERE_SCALE;
         gap += (centre[k] - place[k]) * (centre[k] - place[k]);
     }
-    radius = m.read<float>(o + OMNI_MOBY_BSPHERE + 12u) / OMNI_MOBY_BSPHERE_SCALE;
+    radius = peek<float>(o + OMNI_MOBY_BSPHERE + 12u) / OMNI_MOBY_BSPHERE_SCALE;
     if (radius > 0.01f && radius < 100.0f && gap < 100.0f) {
         return true;
     }
@@ -474,7 +470,7 @@ std::uint32_t hidden_places(const debug_view::Sphere& s, const openrac_camera& v
             const float d[3] = {p[0] - view.eye[0], p[1] - view.eye[1], p[2] - view.eye[2]};
             const float far = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
             openrac_line_hit hit{};
-            if (s_mod->collision_line(view.eye, p, hit, OPENRAC_LINE_LEVEL | OPENRAC_LINE_MOBYS, self) && hit.hit) {
+            if (game::mod().collision_line(view.eye, p, hit, OPENRAC_LINE_LEVEL | OPENRAC_LINE_MOBYS, self) && hit.hit) {
                 const float h[3] = {hit.point[0] - view.eye[0], hit.point[1] - view.eye[1], hit.point[2] - view.eye[2]};
                 if (std::sqrt(h[0] * h[0] + h[1] * h[1] + h[2] * h[2]) < far - kSeenSlack) {
                     hidden |= 1u << (ring * debug_view::kSphereTested + k);
@@ -489,18 +485,17 @@ std::uint32_t hidden_places(const debug_view::Sphere& s, const openrac_camera& v
 int enemy_spheres(debug_view::Sphere* out, int max) {
     int n = 0;
     openrac_camera view;
-    if (max <= 0 || s_mod == nullptr || s_hero == 0 || !crosshair_view(view)) {
+    if (max <= 0 || !crosshair_view(view)) {
         s_seen_count = 0;
         return n;
     }
-    auto m = s_mod->memory();
-    const int item = m.read<std::int32_t>(s_hero + OMNI_HERO_ITEM_ID);
+    const int item = peek<std::int32_t>(hero_at(OMNI_HERO_ITEM_ID));
     float reach = look_reach(g1_weapon_by_item(item), item) * kSeenReachScale;
     if (reach <= 0.0f) {
         reach = kSeenReachDefault;
     }
-    const float middle[3] = {m.read<float>(s_hero + OMNI_HERO_POS), m.read<float>(s_hero + OMNI_HERO_POS + 4),
-                             m.read<float>(s_hero + OMNI_HERO_POS + 8) + kGunHeight};
+    float middle[3];
+    his_middle(middle);
     const float fl = std::sqrt(view.forward[0] * view.forward[0] + view.forward[1] * view.forward[1]
                                + view.forward[2] * view.forward[2]);
     openrac::gaddr drawn[debug_view::kSphereMax];
@@ -544,7 +539,7 @@ int enemy_spheres(debug_view::Sphere* out, int max) {
     const int tests = n < kSeenBudget ? n : kSeenBudget;
     for (int j = 0; j < tests; ++j) {
         const int i = (s_seen_turn + j) % n;
-        out[i].hidden = hidden_places(out[i], view, s_mod->moby_slot_of(drawn[i]));
+        out[i].hidden = hidden_places(out[i], view, game::mod().moby_slot_of(drawn[i]));
     }
     s_seen_turn = n > 0 ? (s_seen_turn + tests) % n : 0;
     s_seen_count = n;
@@ -558,13 +553,12 @@ int enemy_spheres(debug_view::Sphere* out, int max) {
 // Where weapons aim on a moby, over its place: its target record's aim height, else the default (as
 // the Blaster's marker, GetFlaggedPvarWord L00 0x25D390).
 float aim_height(openrac::gaddr o) {
-    auto m = s_mod->memory();
-    if ((m.read<std::uint16_t>(o + OMNI_MOBY_FLAGS) & G1_MOBY_FLAG_TARGET_RECORD) == 0) {
+    if ((peek<std::uint16_t>(o + OMNI_MOBY_FLAGS) & G1_MOBY_FLAG_TARGET_RECORD) == 0) {
         return G1_TARGET_HEIGHT_DEFAULT;
     }
-    const openrac::gaddr vars = m.read<std::uint32_t>(o + OMNI_MOBY_DATA);
-    const openrac::gaddr record = game::valid(vars) ? m.read<std::uint32_t>(vars) : 0;
-    return game::valid(record) ? m.read<float>(record + OMNI_TARGET_AIM_HEIGHT) : G1_TARGET_HEIGHT_DEFAULT;
+    const openrac::gaddr vars = peek<std::uint32_t>(o + OMNI_MOBY_DATA);
+    const openrac::gaddr record = game::valid(vars) ? peek<std::uint32_t>(vars) : 0;
+    return game::valid(record) ? peek<float>(record + OMNI_TARGET_AIM_HEIGHT) : G1_TARGET_HEIGHT_DEFAULT;
 }
 // The green marker on a weapon's target: one rule for every weapon the mod draws one for (the Suck Cannon,
 // the Devastator, the Swingshot). Its line's marker column says how it looks (g1_marker_look, weapons.h):
@@ -578,48 +572,27 @@ namespace {
 // a moby's whole place). False when the queue is full.
 bool queue_at(openrac::gaddr item, const float (&point)[3], float w4, float scale, std::uint32_t colour, int kind,
               float spin) {
-    auto m = s_mod->memory();
-    const int n = s_queue != 0 ? m.read<std::int32_t>(s_queue + 0xC0) : -1;
-    if (n < 0 || n >= 3) {
+    const int n = s_queue != 0 ? peek<std::int32_t>(s_queue + G1_RETICLE_COUNT) : -1;
+    if (n < 0 || n >= G1_RETICLE_QUEUE_MOST) {
         return false;
     }
-    const openrac::gaddr e = s_queue + 0x30u * static_cast<std::uint32_t>(n);
+    const openrac::gaddr e = s_queue + G1_RETICLE_ENTRY * static_cast<std::uint32_t>(n);
     for (std::uint32_t i = 0; i < 3; ++i) {
-        m.write<float>(e + 4 * i, point[i]);
+        poke<float>(e + 4 * i, point[i]);
     }
-    m.write<float>(e + 0x0C, w4);
-    m.write<float>(e + 0x10, scale);
-    m.write<std::uint32_t>(e + 0x14, colour);
-    m.write<std::int32_t>(e + 0x18, kind);
-    m.write<float>(e + 0x1C, spin);
-    m.write<std::uint32_t>(e + 0x20, item);
-    m.write<std::int16_t>(e + 0x24, 1);  // placed at the point
-    m.write<std::int16_t>(e + 0x26, 0);
-    m.write<float>(e + 0x28, 1.5707964f);
-    m.write<std::int32_t>(e + 0x2C, 2);
-    m.write<std::int32_t>(s_queue + 0xC0, n + 1);
+    poke<float>(e + G1_RETICLE_POINT_W, w4);
+    crosshair::queue_entry(s_queue, n, scale, colour, kind, spin, item, true);  // placed at the point
     return true;
 }
 
 // Queues a picture in the middle of the screen (no place: as the strafing crosshair, crosshair.cpp's queue_reticle),
 // still and unturned, `scale` its size. False when the queue is full.
 bool queue_middle(openrac::gaddr item, float scale, std::uint32_t colour, int kind) {
-    auto m = s_mod->memory();
-    const int n = s_queue != 0 ? m.read<std::int32_t>(s_queue + 0xC0) : -1;
-    if (n < 0 || n >= 3) {
+    const int n = s_queue != 0 ? peek<std::int32_t>(s_queue + G1_RETICLE_COUNT) : -1;
+    if (n < 0 || n >= G1_RETICLE_QUEUE_MOST) {
         return false;
     }
-    const openrac::gaddr e = s_queue + 0x30u * static_cast<std::uint32_t>(n);
-    m.write<float>(e + 0x10, scale);
-    m.write<std::uint32_t>(e + 0x14, colour);
-    m.write<std::int32_t>(e + 0x18, kind);
-    m.write<float>(e + 0x1C, 0.0f);
-    m.write<std::uint32_t>(e + 0x20, item);
-    m.write<std::int16_t>(e + 0x24, 0);  // no place: the middle
-    m.write<std::int16_t>(e + 0x26, 0);
-    m.write<float>(e + 0x28, 1.5707964f);
-    m.write<std::int32_t>(e + 0x2C, 2);
-    m.write<std::int32_t>(s_queue + 0xC0, n + 1);
+    crosshair::queue_entry(s_queue, n, scale, colour, kind, 0.0f, item, false);  // no place: the middle
     return true;
 }
 
@@ -629,14 +602,12 @@ bool queue_placed(openrac::gaddr item, openrac::gaddr target, float height, floa
     if (target == 0) {
         return false;
     }
-    auto m = s_mod->memory();
     float point[3];
     for (std::uint32_t i = 0; i < 3; ++i) {
-        point[i] = m.read<float>(target + OMNI_MOBY_POS + 4u * i) + (i == 2 ? height : 0.0f);
+        point[i] = peek<float>(target + OMNI_MOBY_POS + 4u * i) + (i == 2 ? height : 0.0f);
     }
-    return queue_at(item, point, m.read<float>(target + OMNI_MOBY_POS + 12u), scale, colour, kind, spin);
+    return queue_at(item, point, peek<float>(target + OMNI_MOBY_POS + 12u), scale, colour, kind, spin);
 }
-}  // namespace
 
 void weapon_marker(openrac::gaddr item, const G1Weapon* w, const openrac_camera& view, openrac::gaddr target) {
     // No marker while it can't fire (the ready rule, lock_cam.h).
@@ -652,7 +623,7 @@ void weapon_marker(openrac::gaddr item, const G1Weapon* w, const openrac_camera&
     // An enemy a kept shot still flies at stays red until the shot ends (keeps_target draws it), never green; but it is
     // still the lock, as a green one (owner 1.2.516: a red reticle can be fired at and the shot locks on too).
     // Target reticles hidden (owner 1.2.529): the same lock, only no picture.
-    if (keeps_target::flown_at(target) || s_reticles == 1) {
+    if (keeps_target::flown_at(target) || s_reticles == Reticles::Hidden) {
         if (look.homes) {
             s_marked = target;
             s_ready_mark = target;
@@ -661,14 +632,10 @@ void weapon_marker(openrac::gaddr item, const G1Weapon* w, const openrac_camera&
     }
     float scale = look.size;
     if (look.by_distance) {
-        auto m = s_mod->memory();
         float p[3];
-        for (std::uint32_t i = 0; i < 3; ++i) {
-            p[i] = m.read<float>(target + OMNI_MOBY_POS + 4u * i);
-        }
+        game::peek3(target + OMNI_MOBY_POS, p);
         const float dx = p[0] - view.eye[0], dy = p[1] - view.eye[1], dz = p[2] - view.eye[2];
-        const float d = std::sqrt(dx * dx + dy * dy + dz * dz) / G1_MARKER_SHRINK_DISTANCE;
-        scale = std::fabs(G1_MARKER_SIZE - d * G1_MARKER_SHRINK);
+        scale = g1_marker_scale(dx, dy, dz);
     }
     const float height = look.at_aim_height ? aim_height(target) : 0.0f;
     const float spin = g1_marked(w, G1_MARK_SPINS) ? s_lock_spin : 0.0f;
@@ -679,7 +646,6 @@ void weapon_marker(openrac::gaddr item, const G1Weapon* w, const openrac_camera&
 }
 
 void devastator_lock(openrac::gaddr item, const openrac_camera& view, const openrac_line_hit& hit, bool by_crosshair) {
-    auto m = s_mod->memory();
     // The locked one lasts 20 ticks, or until it dies (its state's high bit) or leaves the level.
     if (s_lock != 0 && (--s_lock_ticks <= 0 || !moby_live(s_lock) || is_dead(s_lock))) {
         s_lock = 0;
@@ -689,11 +655,11 @@ void devastator_lock(openrac::gaddr item, const openrac_camera& view, const open
         if (s_enemy.moby != 0 && s_enemy.moby != s_lock && s_trace) {
             char line[96];
             std::snprintf(line, sizeof line, "devastator lock: the crosshair's enemy, class %#x",
-                          m.read<std::int16_t>(s_enemy.moby + OMNI_MOBY_OCLASS));
-            s_mod->info(line);
+                          peek<std::int16_t>(s_enemy.moby + OMNI_MOBY_OCLASS));
+            game::mod().info(line);
         }
         s_lock = s_enemy.moby;
-        s_lock_ticks = static_cast<int>(20.0f / s_frame_scale + 0.5f);  // the gun's own lock time, rewritten each tick
+        s_lock_ticks = static_cast<int>(G1_DEVASTATOR_LOCK_TIME / s_frame_scale + 0.5f);  // the gun's own lock time, rewritten each tick
         s_lock_height = s_lock != 0 ? aim_height(s_lock) : 0.0f;
     } else if (hit.hit && hit.moby >= 0) {
         const openrac::gaddr o = moby_in_slot(hit.moby);
@@ -701,17 +667,17 @@ void devastator_lock(openrac::gaddr item, const openrac_camera& view, const open
             if (o != s_lock && s_trace) {
                 char line[96];
                 std::snprintf(line, sizeof line, "devastator lock: slot %d class %#x", hit.moby,
-                              m.read<std::int16_t>(o + OMNI_MOBY_OCLASS));
-                s_mod->info(line);
+                              peek<std::int16_t>(o + OMNI_MOBY_OCLASS));
+                game::mod().info(line);
             }
             s_lock = o;
-            s_lock_ticks = static_cast<int>(20.0f / s_frame_scale + 0.5f);
-            s_lock_height = hit.point[2] - m.read<float>(o + OMNI_MOBY_POS + 8);
+            s_lock_ticks = static_cast<int>(G1_DEVASTATOR_LOCK_TIME / s_frame_scale + 0.5f);
+            s_lock_height = hit.point[2] - peek<float>(o + OMNI_MOBY_POS + 8);
         }
     }
-    s_lock_spin = std::remainder(s_lock_spin - 6.2831853f * s_frame_scale / 240.0f, 6.2831853f);
+    s_lock_spin = std::remainder(s_lock_spin - OMNI_TURN * s_frame_scale / 240.0f, OMNI_TURN);
     const G1Weapon* gun = g1_weapon_by_item(G1_ITEM_DEVASTATOR);
-    const openrac::gaddr vars = m.read<std::uint32_t>(item + OMNI_MOBY_DATA);
+    const openrac::gaddr vars = peek<std::uint32_t>(item + OMNI_MOBY_DATA);
     if (!game::valid(vars)) {
         return;
     }
@@ -724,10 +690,10 @@ void devastator_lock(openrac::gaddr item, const openrac_camera& view, const open
         }
         s_dev_vars = vars;  // aim_end puts this back if the game's own search chose another
         s_dev_lock = s_marked;
-        m.write<std::uint32_t>(vars + G1_DEVASTATOR_LOCK, s_dev_lock);
+        poke<std::uint32_t>(vars + G1_DEVASTATOR_LOCK, s_dev_lock);
         if (s_dev_lock != 0) {
-            m.write<std::int32_t>(vars + G1_DEVASTATOR_LOCK_TICKS, s_lock_ticks);
-            m.write<float>(vars + G1_DEVASTATOR_LOCK_HEIGHT, s_lock_height);
+            poke<std::int32_t>(vars + G1_DEVASTATOR_LOCK_TICKS, s_lock_ticks);
+            poke<float>(vars + G1_DEVASTATOR_LOCK_HEIGHT, s_lock_height);
         }
         return;
     }
@@ -735,15 +701,16 @@ void devastator_lock(openrac::gaddr item, const openrac_camera& view, const open
         return;
     }
     // The gun's own lock, as its first-person code sets it: firing, the missiles follow it.
-    m.write<std::uint32_t>(vars + G1_DEVASTATOR_LOCK, s_lock);
-    m.write<std::int32_t>(vars + G1_DEVASTATOR_LOCK_TICKS, s_lock_ticks);
-    m.write<float>(vars + G1_DEVASTATOR_LOCK_HEIGHT, s_lock_height);
-    // Something to fire: ammo and no cooldown (or locking on while reloading). weapon_marker draws its marker (the
+    poke<std::uint32_t>(vars + G1_DEVASTATOR_LOCK, s_lock);
+    poke<std::int32_t>(vars + G1_DEVASTATOR_LOCK_TICKS, s_lock_ticks);
+    poke<float>(vars + G1_DEVASTATOR_LOCK_HEIGHT, s_lock_height);
+    // Something to fire: ammo and no cooldown. weapon_marker draws its marker (the
     // reticles shown) or only marks it (hidden).
     if (can_mark) {
         weapon_marker(item, gun, view, s_lock);
     }
 }
+}  // namespace
 
 float s_saved_ground = 0.0f;
 
@@ -752,11 +719,10 @@ bool muzzle_point(openrac::gaddr gun, float out[3]) {
     if (!s_moby_point) {
         return false;
     }
-    openrac::StackFrame room(*s_mod, 16);
+    openrac::StackFrame room(game::mod(), 16);
     s_moby_point(gun, 0, room.address());
-    auto m = s_mod->memory();
     for (int i = 0; i < 3; ++i) {
-        out[i] = m.read<float>(room.address() + 4u * i);
+        out[i] = peek<float>(room.address() + 4u * i);
         if (!std::isfinite(out[i])) {
             return false;
         }
@@ -764,29 +730,29 @@ bool muzzle_point(openrac::gaddr gun, float out[3]) {
     return true;
 }
 
+namespace {
 // After the items' update, with the crosshair targeting: in third person the Devastator, firing,
 // searches for a target of its own (L00 0x2B39F4..0x2B3CCC: nearest its aim, crates too) and writes
 // it as its lock, which has no hook. When it chose another than the mod's lock, the mod's goes back,
 // and the missiles it just sent at the game's choice (their variables +0x18) go to the mod's (or fly
 // on without a target).
 void devastator_keep_lock() {
-    auto m = s_mod->memory();
     const openrac::gaddr vars = s_dev_vars;
     s_dev_vars = 0;
-    const openrac::gaddr picked = m.read<std::uint32_t>(vars + G1_DEVASTATOR_LOCK);
+    const openrac::gaddr picked = peek<std::uint32_t>(vars + G1_DEVASTATOR_LOCK);
     if (picked == s_dev_lock) {
         return;
     }
-    m.write<std::uint32_t>(vars + G1_DEVASTATOR_LOCK, s_dev_lock);
+    poke<std::uint32_t>(vars + G1_DEVASTATOR_LOCK, s_dev_lock);
     int missiles = 0;
     if (picked != 0) {
         game::each_live_moby([&](openrac::gaddr o) {
-            if (m.read<std::int16_t>(o + OMNI_MOBY_OCLASS) != G1_CLASS_DEVASTATOR_MISSILE) {
+            if (peek<std::int16_t>(o + OMNI_MOBY_OCLASS) != G1_CLASS_DEVASTATOR_MISSILE) {
                 return true;
             }
-            const openrac::gaddr pv = m.read<std::uint32_t>(o + OMNI_MOBY_DATA);
-            if (game::valid(pv) && m.read<std::uint32_t>(pv + 0x18) == picked) {
-                m.write<std::uint32_t>(pv + 0x18, s_dev_lock);
+            const openrac::gaddr pv = peek<std::uint32_t>(o + OMNI_MOBY_DATA);
+            if (game::valid(pv) && peek<std::uint32_t>(pv + G1_DEVASTATOR_MISSILE_TARGET) == picked) {
+                poke<std::uint32_t>(pv + G1_DEVASTATOR_MISSILE_TARGET, s_dev_lock);
                 ++missiles;
             }
             return true;
@@ -795,11 +761,12 @@ void devastator_keep_lock() {
     if (s_trace) {
         char line[120];
         std::snprintf(line, sizeof line, "devastator: the game's own pick (class %#x) undone, %d missile(s) turned",
-                      game::valid(picked) ? m.read<std::int16_t>(picked + OMNI_MOBY_OCLASS) : 0,
+                      game::valid(picked) ? peek<std::int16_t>(picked + OMNI_MOBY_OCLASS) : 0,
                       missiles);
-        s_mod->info(line);
+        game::mod().info(line);
     }
 }
+}  // namespace
 
 // ---- The aiming rule every weapon shares ----
 //
@@ -815,15 +782,15 @@ struct CrosshairPoint {
     openrac_line_hit line{};
 };
 
+namespace {
 CrosshairPoint crosshair_point(const openrac_camera& v, const float from[3], float range) {
-    auto m = s_mod->memory();
     CrosshairPoint out;
     const float* eye = v.eye;
     const float* f = v.forward;
 
     // How far along the line Ratchet is (his middle, 1.0 above his feet).
-    const float body[3] = {m.read<float>(s_hero + OMNI_HERO_POS), m.read<float>(s_hero + OMNI_HERO_POS + 4),
-                           m.read<float>(s_hero + OMNI_HERO_POS + 8) + kGunHeight};
+    float body[3];
+    his_middle(body);
     float t_start = (body[0] - eye[0]) * f[0] + (body[1] - eye[1]) * f[1] + (body[2] - eye[2]) * f[2];
     t_start = std::fmax(t_start, 0.0f);
 
@@ -840,8 +807,8 @@ CrosshairPoint crosshair_point(const openrac_camera& v, const float from[3], flo
         out.point[i] = eye[i] + f[i] * t_end;
     }
     if (t_end - t_start > 1e-3f) {
-        const int self = s_mod->moby_slot_of(m.read<std::uint32_t>(s_hero + OMNI_HERO_MOBY));
-        if (s_mod->collision_line(start, out.point, out.line, OPENRAC_LINE_LEVEL | OPENRAC_LINE_MOBYS, self)
+        const int self = game::mod().moby_slot_of(peek<std::uint32_t>(hero_at(OMNI_HERO_MOBY)));
+        if (game::mod().collision_line(start, out.point, out.line, OPENRAC_LINE_LEVEL | OPENRAC_LINE_MOBYS, self)
             && out.line.hit) {
             out.hit = out.line.moby >= 0 ? "moby" : "level";
             for (int i = 0; i < 3; ++i) {
@@ -851,6 +818,7 @@ CrosshairPoint crosshair_point(const openrac_camera& v, const float from[3], flo
     }
     return out;
 }
+}  // namespace
 
 // The one camera every crosshair rule looks through (lock_cam.h).
 bool crosshair_view(openrac_camera& out) {
@@ -860,7 +828,7 @@ bool crosshair_view(openrac_camera& out) {
         out = s_view;
         return true;
     }
-    return s_mod != nullptr && s_mod->camera_view(out);
+    return game::mod().camera_view(out);
 }
 
 bool crosshair_aim_point(const float from[3], float range, float out[3]) {
@@ -898,8 +866,6 @@ bool crosshair_pitch(const float from[3], float range, float& pitch) {
 // The crosshair's owner: the game draws no queued crosshair whose moby is deleted (state 0xFD or
 // 0xFE, L00 0x1EE460), as the old weapon's is (L00 0x2103D4), and uses the owner for nothing else.
 // Between weapons Ratchet's own moby is given, which is always there.
-constexpr int kNoItem = 0x26;                        // asked for: empty hands
-constexpr int kItemIds = 64;
 int s_last_id = -1;    // the item last in hand...
 int s_last_class = 0;  // ...and its class
 
@@ -909,10 +875,11 @@ std::int16_t s_item_class[kItemIds] = {};
 
 // Whether the item is its gold version (the disc's weapon_gold flags; not known: no).
 bool item_gold(int id) {
-    return s_weapon_gold != 0 && id > 0 && id < kItemIds
-           && s_mod->memory().read<std::uint8_t>(s_weapon_gold + static_cast<std::uint32_t>(id)) != 0;
+    return game::disc().weapon_gold != 0 && id > 0 && id < kItemIds
+           && peek<std::uint8_t>(game::disc().weapon_gold + static_cast<std::uint32_t>(id)) != 0;
 }
 
+namespace {
 int class_of_item(int id) {
     if (s_item_class[id] != 0) {
         return s_item_class[id];
@@ -920,6 +887,7 @@ int class_of_item(int id) {
     const G1Weapon* w = g1_weapon_by_item(id);
     return w != nullptr ? w->oclass : 0;
 }
+}  // namespace
 
 // The live enemy the crosshair's line meets within the weapon's reach (its line in data/weapons.h),
 // by the shared aiming rule, or none. An enemy is as the game's R.Y.N.O. lock-on tells one (is_enemy);
@@ -948,9 +916,8 @@ bool crosshair_line(const G1Weapon* w, int item_id, CrosshairPoint& cp) {
     if (!crosshair_view(view)) {
         return false;
     }
-    auto m = s_mod->memory();
-    const float middle[3] = {m.read<float>(s_hero + OMNI_HERO_POS), m.read<float>(s_hero + OMNI_HERO_POS + 4),
-                             m.read<float>(s_hero + OMNI_HERO_POS + 8) + kGunHeight};
+    float middle[3];
+    his_middle(middle);
     cp = crosshair_point(view, middle, reach);
     return true;
 }
@@ -958,9 +925,8 @@ bool crosshair_line(const G1Weapon* w, int item_id, CrosshairPoint& cp) {
 // The hit-area rule (k_g1_hit_areas, data/weapons.h; owner 1.2.552): whether a sphere (centre, radius) reaches one of
 // the weapon's hit spheres round him now, on the flat (height left to the caller).
 bool touches_hit_spheres(const G1HitArea* a, const float centre[3], float radius) {
-    auto m = s_mod->memory();
-    const float x = m.read<float>(s_hero + OMNI_HERO_POS), y = m.read<float>(s_hero + OMNI_HERO_POS + 4);
-    const float facing = m.read<float>(s_hero + OMNI_HERO_FACING);
+    const float x = peek<float>(hero_at(OMNI_HERO_POS)), y = peek<float>(hero_at(OMNI_HERO_POS) + 4);
+    const float facing = peek<float>(hero_at(OMNI_HERO_FACING));
     const float side = a->side * (3.14159265f / 180.0f);
     const float touch = (a->radius + radius) * (a->radius + radius);
     for (int i = -1; i <= 1; ++i) {
@@ -985,8 +951,8 @@ bool in_hit_area(const G1Weapon* w, openrac::gaddr o) {
     if (a == nullptr) {
         return true;
     }
-    const float feet = s_mod->memory().read<float>(o + OMNI_MOBY_POS + 8)
-                       - s_mod->memory().read<float>(s_hero + OMNI_HERO_POS + 8);
+    const float feet = peek<float>(o + OMNI_MOBY_POS + 8)
+                       - peek<float>(hero_at(OMNI_HERO_POS) + 8);
     if (feet < a->feet_low || feet > a->feet_high) {
         return false;
     }
@@ -1011,7 +977,7 @@ bool target_met(const G1Weapon* w, openrac::gaddr o) {
 bool crosshair_aim(int item_id, CrosshairAim& out) {
     CrosshairPoint cp;
     const G1Weapon* w = g1_weapon_by_item(item_id);
-    if (s_mod == nullptr || s_hero == 0 || !crosshair_line(w, item_id, cp)) {
+    if (!crosshair_line(w, item_id, cp)) {
         return false;
     }
     for (int i = 0; i < 3; ++i) {
@@ -1026,7 +992,7 @@ bool crosshair_aim(int item_id, CrosshairAim& out) {
 int cone_enemies(int item_id, openrac::gaddr* out, int max, float* off) {
     const G1Weapon* w = g1_weapon_by_item(item_id);
     const float cone = cone_now(w);
-    if (s_mod == nullptr || s_hero == 0 || max <= 0) {
+    if (max <= 0) {
         return 0;
     }
     if (cone <= 0.0f) {
@@ -1046,9 +1012,8 @@ int cone_enemies(int item_id, openrac::gaddr* out, int max, float* off) {
     if (reach <= 0.0f || !crosshair_view(view)) {
         return 0;
     }
-    auto m = s_mod->memory();
-    const float middle[3] = {m.read<float>(s_hero + OMNI_HERO_POS), m.read<float>(s_hero + OMNI_HERO_POS + 4),
-                             m.read<float>(s_hero + OMNI_HERO_POS + 8) + kGunHeight};
+    float middle[3];
+    his_middle(middle);
     const float fl = std::sqrt(view.forward[0] * view.forward[0] + view.forward[1] * view.forward[1]
                                + view.forward[2] * view.forward[2]);
     if (fl <= 0.0f) {
@@ -1087,7 +1052,7 @@ int cone_enemies(int item_id, openrac::gaddr* out, int max, float* off) {
         }
         // Nothing of the level between the eye and it.
         openrac_line_hit hit{};
-        if (s_mod->collision_line(view.eye, p, hit, OPENRAC_LINE_LEVEL, -1) && hit.hit) {
+        if (game::mod().collision_line(view.eye, p, hit, OPENRAC_LINE_LEVEL, -1) && hit.hit) {
             const float wx = hit.point[0] - view.eye[0], wy = hit.point[1] - view.eye[1], wz = hit.point[2] - view.eye[2];
             if (std::sqrt(wx * wx + wy * wy + wz * wz) < dist - G1_CONE_WALL_SLACK) {
                 return true;
@@ -1123,11 +1088,10 @@ int cone_enemies(int item_id, openrac::gaddr* out, int max, float* off) {
 }
 
 int cone_lines(debug_view::Line* out, int max) {
-    if (s_mod == nullptr || s_hero == 0 || max <= 0) {
+    if (max <= 0) {
         return 0;
     }
-    auto m = s_mod->memory();
-    const int item = m.read<std::int32_t>(s_hero + OMNI_HERO_ITEM_ID);
+    const int item = peek<std::int32_t>(hero_at(OMNI_HERO_ITEM_ID));
     const G1Weapon* w = g1_weapon_by_item(item);
     const float cone = cone_now(w);
     const float reach = look_reach(w, item);  // as far as the cone looks (cone_enemies)
@@ -1136,9 +1100,9 @@ int cone_lines(debug_view::Line* out, int max) {
         return 0;
     }
     // The cone's far end: as far from the eye as his middle is, plus the reach.
-    const float hx = m.read<float>(s_hero + OMNI_HERO_POS) - view.eye[0];
-    const float hy = m.read<float>(s_hero + OMNI_HERO_POS + 4) - view.eye[1];
-    const float hz = m.read<float>(s_hero + OMNI_HERO_POS + 8) + kGunHeight - view.eye[2];
+    const float hx = peek<float>(hero_at(OMNI_HERO_POS)) - view.eye[0];
+    const float hy = peek<float>(hero_at(OMNI_HERO_POS) + 4) - view.eye[1];
+    const float hz = peek<float>(hero_at(OMNI_HERO_POS) + 8) + kGunHeight - view.eye[2];
     const float far = std::sqrt(hx * hx + hy * hy + hz * hz) + reach;
     const float spread = std::tan(cone);
     constexpr int kRound = 24;     // segments a ring
@@ -1158,20 +1122,21 @@ int cone_lines(debug_view::Line* out, int max) {
     for (float d : rings) {
         for (int i = 0; i < kRound && n < max; ++i) {
             debug_view::Line& l = out[n++];
-            at(d, 6.2831853f * static_cast<float>(i) / kRound, l.from);
-            at(d, 6.2831853f * static_cast<float>(i + 1) / kRound, l.to);
+            at(d, OMNI_TURN * static_cast<float>(i) / kRound, l.from);
+            at(d, OMNI_TURN * static_cast<float>(i + 1) / kRound, l.to);
             l.rgba = kColour;
         }
     }
     for (int i = 0; i < kSpokes && n < max; ++i) {
         debug_view::Line& l = out[n++];
-        at(kNear, 6.2831853f * static_cast<float>(i) / kSpokes, l.from);
-        at(far, 6.2831853f * static_cast<float>(i) / kSpokes, l.to);
+        at(kNear, OMNI_TURN * static_cast<float>(i) / kSpokes, l.from);
+        at(far, OMNI_TURN * static_cast<float>(i) / kSpokes, l.to);
         l.rgba = kColour;
     }
     return n;
 }
 
+namespace {
 CrosshairEnemy crosshair_enemy(const G1Weapon* w, int item_id) {
     if (cone_now(w) > 0.0f) {
         // A weapon with a lock-on cone (on this device): the cone's first enemy, nearest the crosshair's line, its aim
@@ -1204,15 +1169,14 @@ CrosshairEnemy crosshair_enemy(const G1Weapon* w, int item_id) {
     if (o == 0) {
         return {};
     }
-    auto m = s_mod->memory();
     const bool enemy = target_met(w, o) && in_hit_area(w, o);  // a weapon with a hit area: one it would hit
     if (s_trace && o != 0 && !s_enemy_noted) {
         s_enemy_noted = true;
-        const openrac::gaddr cls = m.read<std::uint32_t>(o + OMNI_MOBY_CLASS);
-        const int kind = game::valid(cls) ? m.read<std::int16_t>(cls + OMNI_CLASS_KIND) : -1;
+        const openrac::gaddr cls = peek<std::uint32_t>(o + OMNI_MOBY_CLASS);
+        const int kind = game::valid(cls) ? peek<std::int16_t>(cls + OMNI_CLASS_KIND) : -1;
         char note[96];
         std::snprintf(note, sizeof note, " | crosshair on class %#x kind %d%s%s",
-                      m.read<std::int16_t>(o + OMNI_MOBY_OCLASS), kind, is_aim_target(o) ? " aimable" : "",
+                      peek<std::int16_t>(o + OMNI_MOBY_OCLASS), kind, is_aim_target(o) ? " aimable" : "",
                       enemy ? (is_enemy(o) ? " (enemy)" : " (target)")
                             : (target_met(w, o) ? " (out of its hit area)" : ""));
         s_note += note;
@@ -1226,6 +1190,7 @@ CrosshairEnemy crosshair_enemy(const G1Weapon* w, int item_id) {
     }
     return found;
 }
+}  // namespace
 
 // Debug "Suck Cannon laser marker" (suck_laser_marker, owner 1.2.270, a test to build on): in the passive camera
 // (the passive camera), with the Suck Cannon in hand, a second copy of its crosshair picture for where the
@@ -1259,8 +1224,7 @@ void laser_marker(openrac::gaddr owner, int id, std::uint32_t colour) {
         || !loaded(g1_weapon_by_item(id))) {  // nothing to fire: none (owner 1.2.279)
         return;
     }
-    auto m = s_mod->memory();
-    if (m.read<std::uint32_t>(s_hero + OMNI_HERO_ITEM_MOBY) != owner) {
+    if (peek<std::uint32_t>(hero_at(OMNI_HERO_ITEM_MOBY)) != owner) {
         return;  // changing items: Ratchet holds the crosshair, not the gun
     }
     openrac_camera view;
@@ -1269,9 +1233,7 @@ void laser_marker(openrac::gaddr owner, int id, std::uint32_t colour) {
     }
     float from[3];
     if (!muzzle_point(owner, from)) {
-        for (std::uint32_t i = 0; i < 3; ++i) {
-            from[i] = m.read<float>(s_hero + OMNI_HERO_POS + 4u * i) + (i == 2 ? kGunHeight : 0.0f);
-        }
+        his_middle(from);
     }
     // Aimed at nothing (the sky, or past its reach): at the laser's end in the air (so about its smallest), half
     // see-through, as the shot goes on past it (owner 1.2.281; none 1.2.271-1.2.278 and 1.2.280, solid 1.2.279).
@@ -1288,15 +1250,14 @@ void laser_marker(openrac::gaddr owner, int id, std::uint32_t colour) {
     // Its size: the crosshair's (scale 1) at Ratchet's distance along the line (where the laser starts, crosshair_point:
     // a point right by him, e.g. a wall he stands at; owner 1.2.274), the chosen smallest at the furthest.
     const float* f = view.forward;
-    const float near = (m.read<float>(s_hero + OMNI_HERO_POS) - view.eye[0]) * f[0]
-                       + (m.read<float>(s_hero + OMNI_HERO_POS + 4) - view.eye[1]) * f[1]
-                       + (m.read<float>(s_hero + OMNI_HERO_POS + 8) + kGunHeight - view.eye[2]) * f[2];
+    const float near = (peek<float>(hero_at(OMNI_HERO_POS)) - view.eye[0]) * f[0]
+                       + (peek<float>(hero_at(OMNI_HERO_POS) + 4) - view.eye[1]) * f[1]
+                       + (peek<float>(hero_at(OMNI_HERO_POS) + 8) + kGunHeight - view.eye[2]) * f[2];
     const float scale = laser_scale(near, d);
     // Drawn in the middle of the screen, where the point always is: only its size moves (owner 1.2.275; placed at the
     // point in the world, 1.2.270-1.2.274, it shook a little as the camera moved).
     queue_middle(owner, scale, colour, G1_RETICLE_SUCK_CANNON);
 }
-}  // namespace
 
 // The crosshair (a picture only): the item in hand's, or the coming item's while weapons change
 // (above). A coming item whose class isn't known yet keeps the last crosshair until it is in hand.
@@ -1304,36 +1265,33 @@ void crosshair_tick() {
     openrac::gaddr owner = 0;
     int class_for = 0;
     int id_for = 0;  // ...and its item id
-    if (s_hero != 0) {
-        auto m = s_mod->memory();
-        const openrac::gaddr item = game::ready_item();
-        if (item != 0) {
-            const int id = m.read<std::int32_t>(s_hero + OMNI_HERO_ITEM_ID);
-            owner = item;
-            class_for = m.read<std::int16_t>(item + OMNI_MOBY_OCLASS);
-            id_for = id;
-            if (id > 0 && id < kItemIds) {
-                s_item_class[id] = static_cast<std::int16_t>(class_for);
-            }
-            s_last_id = id;
-            s_last_class = class_for;
-        } else if (s_last_id >= 0) {
-            const int asked = m.read<std::int32_t>(s_hero + OMNI_HERO_ITEM_ASKED);
-            const int coming = asked != 0 ? asked : m.read<std::int32_t>(s_hero + OMNI_HERO_ITEM_SELECTED);
-            if (coming > 0 && coming < kItemIds && coming != kNoItem && coming != s_last_id) {
-                owner = m.read<std::uint32_t>(s_hero + OMNI_HERO_MOBY);
-                class_for = class_of_item(coming) != 0 ? class_of_item(coming) : s_last_class;
-                id_for = class_of_item(coming) != 0 ? coming : s_last_id;
-                if (s_trace) {
-                    char note[80];
-                    std::snprintf(note, sizeof note, " | changing item %d>%d (asked %d) crosshair of %#x", s_last_id,
-                                  coming, asked, class_for);
-                    s_note = note;
-                }
+    const openrac::gaddr item = game::ready_item();
+    if (item != 0) {
+        const int id = peek<std::int32_t>(hero_at(OMNI_HERO_ITEM_ID));
+        owner = item;
+        class_for = peek<std::int16_t>(item + OMNI_MOBY_OCLASS);
+        id_for = id;
+        if (id > 0 && id < kItemIds) {
+            s_item_class[id] = static_cast<std::int16_t>(class_for);
+        }
+        s_last_id = id;
+        s_last_class = class_for;
+    } else if (s_last_id >= 0) {
+        const int asked = peek<std::int32_t>(hero_at(OMNI_HERO_ITEM_ASKED));
+        const int coming = asked != 0 ? asked : peek<std::int32_t>(hero_at(OMNI_HERO_ITEM_SELECTED));
+        if (coming > 0 && coming < kItemIds && coming != G1_ITEM_NONE && coming != s_last_id) {
+            owner = peek<std::uint32_t>(hero_at(OMNI_HERO_MOBY));
+            class_for = class_of_item(coming) != 0 ? class_of_item(coming) : s_last_class;
+            id_for = class_of_item(coming) != 0 ? coming : s_last_id;
+            if (s_trace) {
+                char note[80];
+                std::snprintf(note, sizeof note, " | changing item %d>%d (asked %d) crosshair of %#x", s_last_id,
+                              coming, asked, class_for);
+                s_note = note;
             }
         }
     }
-    const bool view_on = s_on && s_hero != 0;
+    const bool view_on = s_on;
     // The crosshair's enemy, worked out when the red crosshair or the crosshair targeting wants it.
     const G1Weapon* w = g1_weapon_by_class(class_for);
     // The ammo rule (owner 1.2.560, as 1.2.279-1.2.547): out of ammo it can't fire, so no red (its usual colour). Reloading
@@ -1357,7 +1315,7 @@ void crosshair_tick() {
         on = s_own_lock;
         break;
     case G1_LOOKS_FOR_SWING_POINTS: {
-        swing_point = here && (red || s_reticles == 0) ? swingshot::crosshair_target() : 0;
+        swing_point = here && (red || s_reticles == Reticles::Shown) ? swingshot::crosshair_target() : 0;
         on = swing_point != 0;
         break;
     }
@@ -1374,14 +1332,13 @@ void crosshair_tick() {
     }
     // The Swingshot's green marker on its target, as its first-person view queues it (L00 0x2C75F4 / 0x2C7638).
     openrac_camera view;
-    if (swing_point != 0 && s_reticles == 0 && crosshair_view(view)) {
+    if (swing_point != 0 && s_reticles == Reticles::Shown && crosshair_view(view)) {
         weapon_marker(owner, w, view, swing_point);
     }
 }
+}  // namespace
 void crosshair_held() {
-    if (s_mod != nullptr) {
-        crosshair_tick();  // the same tick count: it neither grows nor shrinks while held
-    }
+    crosshair_tick();  // the same tick count: it neither grows nor shrinks while held
 }
 
 bool crosshair_target(openrac::gaddr& target) {
@@ -1427,16 +1384,15 @@ namespace {
 // 0x2DB700): in first person the game camera's yaw and pitch (its pitch negated), else the item's own (hero
 // ITEM_YAW, and the gun's pitch or the hero's ITEM_PITCH). (suck_cone.cpp reads the same, with its pull's pitch.)
 bool item_heading(openrac::gaddr gun, float& yaw, float& pitch) {
-    auto m = s_mod->memory();
-    const std::int32_t state = m.read<std::int32_t>(s_hero + OMNI_HERO_STATE);
+    const std::int32_t state = peek<std::int32_t>(hero_at(OMNI_HERO_STATE));
     if (state == G1_STATE_LOOK || state == G1_STATE_LOOK_RELEASE_WAIT) {
         const openrac::gaddr cam = game::level_at(game::disc().game_camera);
-        yaw = m.read<float>(cam + OMNI_GAME_CAMERA_YAW);
-        pitch = -m.read<float>(cam + OMNI_GAME_CAMERA_PITCH);
+        yaw = peek<float>(cam + OMNI_GAME_CAMERA_YAW);
+        pitch = -peek<float>(cam + OMNI_GAME_CAMERA_PITCH);
     } else {
-        yaw = m.read<float>(s_hero + OMNI_HERO_ITEM_YAW);
-        pitch = m.read<std::int16_t>(s_hero + OMNI_HERO_ITEM_PITCH_FROM_GUN) == 1 ? m.read<float>(gun + OMNI_MOBY_PITCH)
-                                                                                   : m.read<float>(s_hero + OMNI_HERO_ITEM_PITCH);
+        yaw = peek<float>(hero_at(OMNI_HERO_ITEM_YAW));
+        pitch = peek<std::int16_t>(hero_at(OMNI_HERO_ITEM_PITCH_FROM_GUN)) == 1 ? peek<float>(gun + OMNI_MOBY_PITCH)
+                                                                                   : peek<float>(hero_at(OMNI_HERO_ITEM_PITCH));
     }
     return std::isfinite(yaw) && std::isfinite(pitch);
 }
@@ -1445,7 +1401,7 @@ bool item_heading(openrac::gaddr gun, float& yaw, float& pitch) {
 // target's own floor or skin).
 bool level_clear(const float from[3], const float to[3]) {
     openrac_line_hit hit{};
-    if (!s_mod->collision_line(from, to, hit, OPENRAC_LINE_LEVEL, -1) || !hit.hit) {
+    if (!game::mod().collision_line(from, to, hit, OPENRAC_LINE_LEVEL, -1) || !hit.hit) {
         return true;
     }
     const float wx = hit.point[0] - from[0], wy = hit.point[1] - from[1], wz = hit.point[2] - from[2];
@@ -1505,44 +1461,38 @@ openrac::gaddr facing_enemy(const G1Weapon* w, int item_id, openrac::gaddr gun, 
 // not off, something to fire): its green marker (hidden: only its lock) on facing_enemy, and it homes on that (the homing rule's s_marked,
 // crosshair_target_enemy), from aim_begin to aim_end.
 void facing_targeting() {
-    if (!s_facing_aim || s_reticles == 2 || s_hero == 0) {
+    if (!s_facing_aim || s_reticles == Reticles::Off) {
         return;
     }
-    auto m = s_mod->memory();
     const openrac::gaddr item = game::ready_item();
     if (item == 0) {
         return;
     }
-    const G1Weapon* w = g1_weapon_by_class(m.read<std::int16_t>(item + OMNI_MOBY_OCLASS));
+    const G1Weapon* w = g1_weapon_by_class(peek<std::int16_t>(item + OMNI_MOBY_OCLASS));
     openrac_camera view;
     if (g1_outside(w) != G1_OUTSIDE_FACING || !ready_now(w) || !crosshair_view(view)) {
         return;
     }
     float from[3];
     if (!muzzle_point(item, from)) {
-        from[0] = m.read<float>(s_hero + OMNI_HERO_POS);
-        from[1] = m.read<float>(s_hero + OMNI_HERO_POS + 4);
-        from[2] = m.read<float>(s_hero + OMNI_HERO_POS + 8) + kGunHeight;
+        his_middle(from);
     }
     s_targeting = true;
     weapon_marker(item, w, view, facing_enemy(w, w->item, item, from, view));
 }
-}  // namespace
 
-namespace {
 
 // Turns his rotation rows (hero +0x640, which rac1's weapons fire along) to this yaw and pitch for the
 // items' update; aim_end puts them back. With 'forward' (G1_MARK_AIM_FORWARD), his ready-made
 // forward (hero +0x670, worked out from the rows before the items' update) too. Returns whether his
 // rows hold his axes as columns.
 bool set_rows(float facing, float yaw, float pitch, bool forward) {
-    auto m = s_mod->memory();
     const float cp = std::cos(pitch), sp = std::sin(pitch), cy = std::cos(yaw), sy = std::sin(yaw);
     const float axes[3][3] = {{cp * cy, cp * sy, sp}, {-sy, cy, 0.0f}, {-sp * cy, -sp * sy, cp}};
     // His rows hold his axes as rows or as columns: whichever has his facing in its first.
     for (int r = 0; r < 3; ++r) {
         for (int i = 0; i < 4; ++i) {
-            s_saved_basis[4 * r + i] = m.read<float>(s_hero + OMNI_HERO_BASIS + 16u * r + 4u * i);
+            s_saved_basis[4 * r + i] = peek<float>(hero_at(OMNI_HERO_BASIS) + 16u * r + 4u * i);
         }
     }
     const float fx = std::cos(facing), fy = std::sin(facing);
@@ -1551,23 +1501,23 @@ bool set_rows(float facing, float yaw, float pitch, bool forward) {
     const bool cols = as_cols > as_rows;
     for (int r = 0; r < 3; ++r) {
         for (int i = 0; i < 3; ++i) {
-            m.write<float>(s_hero + OMNI_HERO_BASIS + 16u * r + 4u * i, cols ? axes[i][r] : axes[r][i]);
+            poke<float>(hero_at(OMNI_HERO_BASIS) + 16u * r + 4u * i, cols ? axes[i][r] : axes[r][i]);
         }
     }
     // On a slope the guns take half the ground's pitch off their own (the Blaster's
     // pitch -= ground_pitch * 0.5, visibomb_and_pyrocitor.c), so the shot dipped below the crosshair
     // going up or down hill. For the items' update the ground counts as flat.
-    s_saved_ground = m.read<float>(s_hero + OMNI_HERO_GROUND_PITCH);
-    m.write<float>(s_hero + OMNI_HERO_GROUND_PITCH, 0.0f);
+    s_saved_ground = peek<float>(hero_at(OMNI_HERO_GROUND_PITCH));
+    poke<float>(hero_at(OMNI_HERO_GROUND_PITCH), 0.0f);
     if (s_trace && std::fabs(s_saved_ground) > 0.02f) {
         char g[48];
-        std::snprintf(g, sizeof g, " slope %.0f ignored", s_saved_ground * 57.29578f);
+        std::snprintf(g, sizeof g, " slope %.0f ignored", s_saved_ground * OMNI_DEG_PER_RAD);
         s_note += g;
     }
     if (forward) {
         for (int i = 0; i < 3; ++i) {
-            s_saved_forward[i] = m.read<float>(s_hero + OMNI_HERO_FORWARD + 4u * i);
-            m.write<float>(s_hero + OMNI_HERO_FORWARD + 4u * i, axes[0][i]);
+            s_saved_forward[i] = peek<float>(hero_at(OMNI_HERO_FORWARD) + 4u * i);
+            poke<float>(hero_at(OMNI_HERO_FORWARD) + 4u * i, axes[0][i]);
         }
     }
     s_forward_set = forward;
@@ -1575,22 +1525,101 @@ bool set_rows(float facing, float yaw, float pitch, bool forward) {
     return cols;
 }
 
-}  // namespace
 
 // Outside the aim camera, with the mod's camera shown: a shot he steers in its own view leaves the way the camera looks
 // (turn_launched_shot, after the items' update).
 void launch_with_the_view() {
-    const openrac::gaddr item = s_along_on && s_view_on && s_hero != 0 ? game::ready_item() : 0;
+    const openrac::gaddr item = s_along_on && s_view_on ? game::ready_item() : 0;
     const G1Weapon* weapon =
-        item != 0 ? g1_weapon_by_class(s_mod->memory().read<std::int16_t>(item + OMNI_MOBY_OCLASS)) : nullptr;
+        item != 0 ? g1_weapon_by_class(peek<std::int16_t>(item + OMNI_MOBY_OCLASS)) : nullptr;
     if (weapon == nullptr || g1_launched_shot(weapon->item) == nullptr) {
         return;
     }
     s_launch = g1_launched_shot(weapon->item);
     s_launch_level = s_launch_mods = true;
     s_launch_view = s_view;
-    s_launch_state_before = s_mod->memory().read<std::int32_t>(s_hero + OMNI_HERO_STATE);
+    s_launch_state_before = peek<std::int32_t>(hero_at(OMNI_HERO_STATE));
 }
+}  // namespace
+
+namespace {
+// Debug laser: the aim point alone, so it shows whatever is in hand (a gun's record below
+// replaces it).
+void probe_aim_point() {
+    openrac_camera v;
+    if (crosshair_view(v)) {
+        AimRecord r;
+        r.tick = s_ticks;
+        r.valid = true;
+        float middle[3];
+        his_middle(middle);
+        const CrosshairPoint cp = crosshair_point(v, middle, OMNI_AIM_DISTANCE_GUN);
+        r.hit = cp.hit;
+        for (int i = 0; i < 3; ++i) {
+            r.cam_up[i] = v.up[i];
+        }
+        for (int i = 0; i < 3; ++i) {
+            r.aim_point[i] = cp.point[i];
+        }
+        s_aim_rec = r;
+    }
+}
+
+// Debug laser: the wrench in hand (item 8) under the passive camera's view: its throw's aim, live.
+void probe_wrench_aim(openrac::gaddr item) {
+    const float hx = peek<float>(hero_at(OMNI_HERO_POS)), hy = peek<float>(hero_at(OMNI_HERO_POS) + 4);
+    const float hz = peek<float>(hero_at(OMNI_HERO_POS) + 8);
+    float hand[3] = {peek<float>(item + OMNI_MOBY_POS), peek<float>(item + OMNI_MOBY_POS + 4),
+                     peek<float>(item + OMNI_MOBY_POS + 8)};
+    const char* from = "hand";
+    if (!((hand[0] - hx) * (hand[0] - hx) + (hand[1] - hy) * (hand[1] - hy) + (hand[2] - hz) * (hand[2] - hz)
+          < 9.0f)) {
+        hand[0] = hx, hand[1] = hy, hand[2] = hz + kGunHeight;
+        from = "feet";
+    }
+    const CrosshairPoint aim = crosshair_point(s_view, hand, OMNI_AIM_DISTANCE_WRENCH);
+    AimRecord r;
+    r.tick = s_ticks;
+    r.valid = true;
+    r.hit = aim.hit;
+    r.shot = true;
+    r.wrench = true;
+    r.from_kind = from;
+    for (int i = 0; i < 3; ++i) {
+        r.from[i] = hand[i];
+        r.to[i] = aim.point[i];
+        r.aim_point[i] = aim.point[i];
+        r.cam_up[i] = s_view.up[i];
+    }
+    s_aim_rec = r;
+}
+
+// Where a shot leaves from, into `origin`, and its name for the trace: the muzzle (the gun model's point 0, where
+// the game spawns the shot); else the gun's own place; else his feet + 1.0 if neither is near him (hx, hy, hz).
+const char* shot_origin(openrac::gaddr item, float hx, float hy, float hz, float out[3]) {
+    auto near_him = [&](const float p[3]) {
+        const float ox = p[0] - hx, oy = p[1] - hy, oz = p[2] - hz;
+        return ox * ox + oy * oy + oz * oz < 9.0f;
+    };
+    float origin[3] = {peek<float>(item + OMNI_MOBY_POS), peek<float>(item + OMNI_MOBY_POS + 4),
+                       peek<float>(item + OMNI_MOBY_POS + 8)};
+    const char* from = "gun";
+    float muzzle[3];
+    if (muzzle_point(item, muzzle) && near_him(muzzle)) {
+        for (int i = 0; i < 3; ++i) {
+            origin[i] = muzzle[i];
+        }
+        from = "muzzle";
+    } else if (!near_him(origin)) {
+        origin[0] = hx, origin[1] = hy, origin[2] = hz + kGunHeight;
+        from = "feet";
+    }
+    for (int i = 0; i < 3; ++i) {
+        out[i] = origin[i];
+    }
+    return from;
+}
+}  // namespace
 
 void aim_begin() {
     aim_end();
@@ -1600,66 +1629,23 @@ void aim_begin() {
         s_ready_mark = 0;  // the lock through a wind-up lasts only while the gun stays in its launch states
     }
     crosshair_tick();
-    if (!s_on || s_hero == 0) {
+    if (!s_on) {
         s_aim_said = false;
         facing_targeting();  // outside strafing: the game's own targeting, but for a G1_OUTSIDE_FACING weapon
         launch_with_the_view();
         return;
     }
-    auto m = s_mod->memory();
     if (s_probe) {
-        // Debug laser: the aim point alone, so it shows whatever is in hand (a gun's record below
-        // replaces it).
-        openrac_camera v;
-        if (crosshair_view(v)) {
-            AimRecord r;
-            r.tick = s_ticks;
-            r.valid = true;
-            const float middle[3] = {m.read<float>(s_hero + OMNI_HERO_POS), m.read<float>(s_hero + OMNI_HERO_POS + 4),
-                                     m.read<float>(s_hero + OMNI_HERO_POS + 8) + kGunHeight};
-            const CrosshairPoint cp = crosshair_point(v, middle, OMNI_AIM_DISTANCE_GUN);
-            r.hit = cp.hit;
-            for (int i = 0; i < 3; ++i) {
-                r.cam_up[i] = v.up[i];
-            }
-            for (int i = 0; i < 3; ++i) {
-                r.aim_point[i] = cp.point[i];
-            }
-            s_aim_rec = r;
-        }
+        probe_aim_point();
     }
     const openrac::gaddr item = game::ready_item();
     if (item == 0) {
         return;
     }
-    const int oclass = m.read<std::int16_t>(item + OMNI_MOBY_OCLASS);
+    const int oclass = peek<std::int16_t>(item + OMNI_MOBY_OCLASS);
     // The wrench in hand (item 8) under the passive camera's view: its throw's aim, live, for the laser.
-    if (s_probe && s_view_on && m.read<std::int32_t>(s_hero + OMNI_HERO_ITEM_ID) == G1_ITEM_WRENCH) {
-        const float hx = m.read<float>(s_hero + OMNI_HERO_POS), hy = m.read<float>(s_hero + OMNI_HERO_POS + 4);
-        const float hz = m.read<float>(s_hero + OMNI_HERO_POS + 8);
-        float hand[3] = {m.read<float>(item + OMNI_MOBY_POS), m.read<float>(item + OMNI_MOBY_POS + 4),
-                         m.read<float>(item + OMNI_MOBY_POS + 8)};
-        const char* from = "hand";
-        if (!((hand[0] - hx) * (hand[0] - hx) + (hand[1] - hy) * (hand[1] - hy) + (hand[2] - hz) * (hand[2] - hz)
-              < 9.0f)) {
-            hand[0] = hx, hand[1] = hy, hand[2] = hz + kGunHeight;
-            from = "feet";
-        }
-        const CrosshairPoint aim = crosshair_point(s_view, hand, OMNI_AIM_DISTANCE_WRENCH);
-        AimRecord r;
-        r.tick = s_ticks;
-        r.valid = true;
-        r.hit = aim.hit;
-        r.shot = true;
-        r.wrench = true;
-        r.from_kind = from;
-        for (int i = 0; i < 3; ++i) {
-            r.from[i] = hand[i];
-            r.to[i] = aim.point[i];
-            r.aim_point[i] = aim.point[i];
-            r.cam_up[i] = s_view.up[i];
-        }
-        s_aim_rec = r;
+    if (s_probe && s_view_on && peek<std::int32_t>(hero_at(OMNI_HERO_ITEM_ID)) == G1_ITEM_WRENCH) {
+        probe_wrench_aim(item);
     }
     const G1Weapon* weapon = g1_weapon_by_class(oclass);
     s_targeting = targets_by_crosshair(weapon);  // the Blaster's pick (game.cpp) asks crosshair_target
@@ -1672,28 +1658,12 @@ void aim_begin() {
         return;
     }
 
-    // From the muzzle (the gun model's point 0, where the game spawns the shot); else the gun's
-    // own place; else his feet + 1.0 if neither is near him.
-    const float facing = m.read<float>(s_hero + OMNI_HERO_FACING);
-    const float hx = m.read<float>(s_hero + OMNI_HERO_POS), hy = m.read<float>(s_hero + OMNI_HERO_POS + 4);
-    const float hz = m.read<float>(s_hero + OMNI_HERO_POS + 8);
-    auto near_him = [&](const float p[3]) {
-        const float ox = p[0] - hx, oy = p[1] - hy, oz = p[2] - hz;
-        return ox * ox + oy * oy + oz * oz < 9.0f;
-    };
-    float origin[3] = {m.read<float>(item + OMNI_MOBY_POS), m.read<float>(item + OMNI_MOBY_POS + 4),
-                       m.read<float>(item + OMNI_MOBY_POS + 8)};
-    const char* from = "gun";
-    float muzzle[3];
-    if (muzzle_point(item, muzzle) && near_him(muzzle)) {
-        for (int i = 0; i < 3; ++i) {
-            origin[i] = muzzle[i];
-        }
-        from = "muzzle";
-    } else if (!near_him(origin)) {
-        origin[0] = hx, origin[1] = hy, origin[2] = hz + kGunHeight;
-        from = "feet";
-    }
+    // From the muzzle, the gun's own place or his feet (shot_origin).
+    const float facing = peek<float>(hero_at(OMNI_HERO_FACING));
+    const float hx = peek<float>(hero_at(OMNI_HERO_POS)), hy = peek<float>(hero_at(OMNI_HERO_POS) + 4);
+    const float hz = peek<float>(hero_at(OMNI_HERO_POS) + 8);
+    float origin[3];
+    const char* from = shot_origin(item, hx, hy, hz, origin);
     const float gx = origin[0], gy = origin[1], gz = origin[2];
 
     // At the point the shared rule gives (guns' range 80).
@@ -1703,10 +1673,10 @@ void aim_begin() {
     const float* target = aim.point;
     // The Devastator's lock-on: unless the target reticles are off; its green marker only with them
     // shown (weapon_marker).
-    if (g1_marked(weapon, G1_MARK_LOCKS_ON) && s_reticles != 2) {
+    if (g1_marked(weapon, G1_MARK_LOCKS_ON) && s_reticles != Reticles::Off) {
         devastator_lock(item, view, aim.line, s_targeting);
     }
-    if (s_targeting && s_reticles != 2 && g1_marked(weapon, G1_MARK_TARGET_MARKER) && ready_now(weapon)) {
+    if (s_targeting && s_reticles != Reticles::Off && g1_marked(weapon, G1_MARK_TARGET_MARKER) && ready_now(weapon)) {
         weapon_marker(item, weapon, view, s_enemy.moby);
     }
 
@@ -1715,7 +1685,7 @@ void aim_begin() {
     const float reach = std::sqrt(dx * dx + dy * dy + dz * dz);
     const float flat = std::sqrt(dx * dx + dy * dy);
     float yaw = flat > 1e-4f ? std::atan2(dy, dx) : facing;
-    const float off = std::remainder(yaw - facing, 6.2831853f);
+    const float off = std::remainder(yaw - facing, OMNI_TURN);
     if (std::fabs(off) > kMaxBend) {
         yaw = facing + (off > 0.0f ? kMaxBend : -kMaxBend);
     }
@@ -1723,8 +1693,8 @@ void aim_begin() {
     if (s_trace) {
         char note[200];
         std::snprintf(note, sizeof note, " | aim %s %.1f from %s %.2f %.2f %.2f pitch %.0f bend %.0f%s", what, reach,
-                      from, gx - hx, gy - hy, gz - hz, pitch * 57.29578f,
-                      std::remainder(yaw - facing, 6.2831853f) * 57.29578f, std::fabs(off) > kMaxBend ? " capped" : "");
+                      from, gx - hx, gy - hy, gz - hz, pitch * OMNI_DEG_PER_RAD,
+                      std::remainder(yaw - facing, OMNI_TURN) * OMNI_DEG_PER_RAD, std::fabs(off) > kMaxBend ? " capped" : "");
         s_note += note;  // after the crosshair's own notes (crosshair_tick, this tick)
     }
     const float cp = std::cos(pitch), sp = std::sin(pitch), cy = std::cos(yaw), sy = std::sin(yaw);
@@ -1752,7 +1722,7 @@ void aim_begin() {
 
     const bool cols = set_rows(facing, yaw, pitch, g1_marked(weapon, G1_MARK_AIM_FORWARD));
     s_launch = g1_launched_shot(weapon->item);
-    s_launch_state_before = m.read<std::int32_t>(s_hero + OMNI_HERO_STATE);
+    s_launch_state_before = peek<std::int32_t>(hero_at(OMNI_HERO_STATE));
     s_launch_yaw = yaw;
     s_launch_pitch = pitch;
     s_launch_view = view;
@@ -1766,8 +1736,8 @@ void aim_begin() {
     if (!s_aim_said && s_trace) {
         char line[160];
         std::snprintf(line, sizeof line, "lock camera aim: his axes as %s, pitch %.0f deg, gun class %#x",
-                      cols ? "columns" : "rows", pitch * 57.29578f, oclass);
-        s_mod->info(line);
+                      cols ? "columns" : "rows", pitch * OMNI_DEG_PER_RAD, oclass);
+        game::mod().info(line);
         s_aim_said = true;
     }
 }
@@ -1776,22 +1746,21 @@ namespace {
 // The launched shot's own camera (its pointer at `at`), turned as the shot was: there at once and at rest, so its view
 // doesn't swing and tilt after the shot (weapons.h, k_g1_launched_shots).
 void turn_shot_camera(openrac::gaddr at, float pitch, float yaw, float yaw_before) {
-    auto m = s_mod->memory();
-    const openrac::gaddr cam = game::valid(at) ? m.read<std::uint32_t>(at) : 0;
-    const openrac::gaddr vars = game::valid(cam) ? m.read<std::uint32_t>(cam + OMNI_CAMERA_VARS) : 0;
+    const openrac::gaddr cam = game::valid(at) ? peek<std::uint32_t>(at) : 0;
+    const openrac::gaddr vars = game::valid(cam) ? peek<std::uint32_t>(cam + OMNI_CAMERA_VARS) : 0;
     if (!game::valid(vars)) {
         return;
     }
     constexpr std::uint32_t kYaw = 0, kViewPitch = 4 * 3;  // (of the five)
-    const double turned = std::remainder(static_cast<double>(m.read<float>(cam + OMNI_ORBIT_YAW)) + yaw - yaw_before,
+    const double turned = std::remainder(static_cast<double>(peek<float>(cam + OMNI_ORBIT_YAW)) + yaw - yaw_before,
                                          6.283185307179586);
-    m.write<float>(cam + OMNI_ORBIT_YAW, static_cast<float>(turned));
-    m.write<float>(cam + OMNI_ORBIT_VIEW_PITCH, pitch);
-    m.write<float>(vars + OMNI_ORBIT_GOAL + kViewPitch, pitch);
-    m.write<float>(vars + OMNI_ORBIT_SPEED + kYaw, 0.0f);
-    m.write<float>(vars + OMNI_ORBIT_SPEED + kViewPitch, 0.0f);
-    m.write<float>(vars + OMNI_ORBIT_TURN + 4, pitch);
-    m.write<float>(vars + OMNI_ORBIT_TURN + 8, yaw);
+    poke<float>(cam + OMNI_ORBIT_YAW, static_cast<float>(turned));
+    poke<float>(cam + OMNI_ORBIT_VIEW_PITCH, pitch);
+    poke<float>(vars + OMNI_ORBIT_GOAL + kViewPitch, pitch);
+    poke<float>(vars + OMNI_ORBIT_SPEED + kYaw, 0.0f);
+    poke<float>(vars + OMNI_ORBIT_SPEED + kViewPitch, 0.0f);
+    poke<float>(vars + OMNI_ORBIT_TURN + 4, pitch);
+    poke<float>(vars + OMNI_ORBIT_TURN + 8, yaw);
 }
 
 // Whether the shot at `at` may go along the view instead of from the gun to the crosshair's point: the crosshair's line
@@ -1815,7 +1784,7 @@ bool shot_line_free(const float at[3]) {
         return false;
     }
     openrac_line_hit hit{};
-    return !(s_mod->collision_line(at, on_line, hit, OPENRAC_LINE_LEVEL, -1) && hit.hit);
+    return !(game::mod().collision_line(at, on_line, hit, OPENRAC_LINE_LEVEL, -1) && hit.hit);
 }
 
 // The same for a level shot (outside the aim camera): from its place across the view, level the way the camera looks. In
@@ -1832,8 +1801,8 @@ bool shot_way_free(const float at[3], float yaw) {
     const float from[3] = {at[0] + sy * aside, at[1] - cy * aside, at[2]};
     const float to[3] = {from[0] + cy * kBeyond, from[1] + sy * kBeyond, at[2]};
     openrac_line_hit hit{};
-    return !(s_mod->collision_line(at, from, hit, OPENRAC_LINE_LEVEL, -1) && hit.hit)
-           && !(s_mod->collision_line(from, to, hit, OPENRAC_LINE_LEVEL, -1) && hit.hit);
+    return !(game::mod().collision_line(at, from, hit, OPENRAC_LINE_LEVEL, -1) && hit.hit)
+           && !(game::mod().collision_line(from, to, hit, OPENRAC_LINE_LEVEL, -1) && hit.hit);
 }
 
 // A launched shot turned to the crosshair (k_g1_launched_shots): launched this tick (he has just entered its steering
@@ -1843,24 +1812,23 @@ void turn_launched_shot() {
     const G1LaunchedShot* l = s_launch;
     s_launch = nullptr;
     s_shot_along = false;
-    auto m = s_mod->memory();
-    if (l == nullptr || s_hero == 0 || s_launch_state_before == l->steer_state
-        || m.read<std::int32_t>(s_hero + OMNI_HERO_STATE) != l->steer_state) {
+    if (l == nullptr || s_launch_state_before == l->steer_state
+        || peek<std::int32_t>(hero_at(OMNI_HERO_STATE)) != l->steer_state) {
         return;
     }
-    const openrac::gaddr shot = m.read<std::uint32_t>(s_hero + OMNI_HERO_STEERED_SHOT);
-    if (!game::valid(shot) || m.read<std::int16_t>(shot + OMNI_MOBY_OCLASS) != l->shot_class) {
+    const openrac::gaddr shot = peek<std::uint32_t>(hero_at(OMNI_HERO_STEERED_SHOT));
+    if (!game::valid(shot) || peek<std::int16_t>(shot + OMNI_MOBY_OCLASS) != l->shot_class) {
         return;
     }
-    const float at[3] = {m.read<float>(shot + OMNI_MOBY_POS), m.read<float>(shot + OMNI_MOBY_POS + 4),
-                         m.read<float>(shot + OMNI_MOBY_POS + 8)};
+    const float at[3] = {peek<float>(shot + OMNI_MOBY_POS), peek<float>(shot + OMNI_MOBY_POS + 4),
+                         peek<float>(shot + OMNI_MOBY_POS + 8)};
     if (s_launch_level) {
         s_launch_yaw = std::atan2(s_launch_view.forward[1], s_launch_view.forward[0]);
-        s_launch_pitch = -m.read<float>(shot + OMNI_MOBY_PITCH);  // (the game's own: level)
+        s_launch_pitch = -peek<float>(shot + OMNI_MOBY_PITCH);  // (the game's own: level)
         s_shot_along = shot_way_free(at, s_launch_yaw);
         if (!s_shot_along) {
             if (s_trace) {
-                s_mod->info("launched shot: something is in the camera's way, it leaves the way he faces");
+                game::mod().info("launched shot: something is in the camera's way, it leaves the way he faces");
             }
             return;
         }
@@ -1869,15 +1837,15 @@ void turn_launched_shot() {
         s_launch_yaw = std::atan2(s_launch_view.forward[1], s_launch_view.forward[0]);
         s_launch_pitch = std::asin(std::fmax(-1.0f, std::fmin(1.0f, s_launch_view.forward[2])));
     }
-    const float yaw_before = m.read<float>(shot + OMNI_MOBY_ANGLES + 8);
-    m.write<float>(shot + OMNI_MOBY_PITCH, -s_launch_pitch);
-    m.write<float>(shot + OMNI_MOBY_ANGLES + 8, s_launch_yaw);
-    turn_shot_camera(m.read<std::uint32_t>(shot + OMNI_MOBY_DATA) + l->camera, -s_launch_pitch, s_launch_yaw, yaw_before);
+    const float yaw_before = peek<float>(shot + OMNI_MOBY_ANGLES + 8);
+    poke<float>(shot + OMNI_MOBY_PITCH, -s_launch_pitch);
+    poke<float>(shot + OMNI_MOBY_ANGLES + 8, s_launch_yaw);
+    turn_shot_camera(peek<std::uint32_t>(shot + OMNI_MOBY_DATA) + l->camera, -s_launch_pitch, s_launch_yaw, yaw_before);
     if (s_trace) {
         char line[128];
         std::snprintf(line, sizeof line, "launched shot %#x turned to the %s: yaw %.0f pitch %.0f", shot,
-                      s_launch_level ? "camera's way, level" : s_shot_along ? "crosshair, along the view" : "crosshair", s_launch_yaw * 57.29578f, s_launch_pitch * 57.29578f);
-        s_mod->info(line);
+                      s_launch_level ? "camera's way, level" : s_shot_along ? "crosshair, along the view" : "crosshair", s_launch_yaw * OMNI_DEG_PER_RAD, s_launch_pitch * OMNI_DEG_PER_RAD);
+        game::mod().info(line);
     }
 }
 }  // namespace
@@ -1896,19 +1864,18 @@ void aim_end() {
     if (!s_aimed) {
         return;
     }
-    auto m = s_mod->memory();
     for (int r = 0; r < 3; ++r) {
         for (int i = 0; i < 3; ++i) {
-            m.write<float>(s_hero + OMNI_HERO_BASIS + 16u * r + 4u * i, s_saved_basis[4 * r + i]);
+            poke<float>(hero_at(OMNI_HERO_BASIS) + 16u * r + 4u * i, s_saved_basis[4 * r + i]);
         }
     }
     // The game may have measured the ground again in the meantime: only our 0 is put back.
-    if (m.read<float>(s_hero + OMNI_HERO_GROUND_PITCH) == 0.0f) {
-        m.write<float>(s_hero + OMNI_HERO_GROUND_PITCH, s_saved_ground);
+    if (peek<float>(hero_at(OMNI_HERO_GROUND_PITCH)) == 0.0f) {
+        poke<float>(hero_at(OMNI_HERO_GROUND_PITCH), s_saved_ground);
     }
     if (s_forward_set) {
         for (int i = 0; i < 3; ++i) {
-            m.write<float>(s_hero + OMNI_HERO_FORWARD + 4u * i, s_saved_forward[i]);
+            poke<float>(hero_at(OMNI_HERO_FORWARD) + 4u * i, s_saved_forward[i]);
         }
         s_forward_set = false;
     }
@@ -1928,8 +1895,7 @@ float s_fly_from[3] = {0, 0, 0};
 float s_fly_far = 0.0f;
 int s_fly_ticks = 0;
 bool s_fly_seen = false;
-}  // namespace
-namespace {
+
 openrac::gaddr s_game_camera = 0;
 bool s_throw_aimed = false;
 float s_throw_saved[2] = {0, 0};
@@ -1943,20 +1909,19 @@ void set_game_camera(openrac::gaddr game_camera) {
 void throw_aim_begin() {
     throw_aim_end();
     // Without the passive camera's view the game's own camera direction is used, as in first person.
-    if (!s_view_on || s_game_camera == 0 || s_hero == 0) {
+    if (!s_view_on || s_game_camera == 0) {
         return;
     }
-    auto m = s_mod->memory();
 
     // Where it leaves: the wrench in his hand, or his feet + 1.0 if the hand's place looks wrong.
-    const float hx = m.read<float>(s_hero + OMNI_HERO_POS), hy = m.read<float>(s_hero + OMNI_HERO_POS + 4);
-    const float hz = m.read<float>(s_hero + OMNI_HERO_POS + 8);
+    const float hx = peek<float>(hero_at(OMNI_HERO_POS)), hy = peek<float>(hero_at(OMNI_HERO_POS) + 4);
+    const float hz = peek<float>(hero_at(OMNI_HERO_POS) + 8);
     float from[3] = {hx, hy, hz + kGunHeight};
     const char* from_kind = "feet";
-    const openrac::gaddr item = m.read<std::uint32_t>(s_hero + OMNI_HERO_ITEM_MOBY);
+    const openrac::gaddr item = peek<std::uint32_t>(hero_at(OMNI_HERO_ITEM_MOBY));
     if (game::valid(item)) {
-        const float x = m.read<float>(item + OMNI_MOBY_POS), y = m.read<float>(item + OMNI_MOBY_POS + 4);
-        const float z = m.read<float>(item + OMNI_MOBY_POS + 8);
+        const float x = peek<float>(item + OMNI_MOBY_POS), y = peek<float>(item + OMNI_MOBY_POS + 4);
+        const float z = peek<float>(item + OMNI_MOBY_POS + 8);
         if ((x - hx) * (x - hx) + (y - hy) * (y - hy) + (z - hz) * (z - hz) < 9.0f) {
             from[0] = x, from[1] = y, from[2] = z;
             from_kind = "hand";
@@ -1971,10 +1936,10 @@ void throw_aim_begin() {
     const float pitch = std::atan2(dir[2], std::fmax(std::sqrt(dir[0] * dir[0] + dir[1] * dir[1]), 1e-4f));
 
     // The game flies it at -(+0x154) plus its lift: the lift is cancelled, so it goes exactly there.
-    s_throw_saved[0] = m.read<float>(s_game_camera + 0x154);
-    s_throw_saved[1] = m.read<float>(s_game_camera + 0x158);
-    m.write<float>(s_game_camera + 0x154, kThrowLift - pitch);
-    m.write<float>(s_game_camera + 0x158, yaw);
+    s_throw_saved[0] = peek<float>(s_game_camera + OMNI_GAME_CAMERA_PITCH);
+    s_throw_saved[1] = peek<float>(s_game_camera + OMNI_GAME_CAMERA_YAW);
+    poke<float>(s_game_camera + OMNI_GAME_CAMERA_PITCH, kThrowLift - pitch);
+    poke<float>(s_game_camera + OMNI_GAME_CAMERA_YAW, yaw);
     s_throw_aimed = true;
 
     s_fly_moby = game::valid(item) ? item : 0;
@@ -1988,28 +1953,27 @@ void throw_aim_begin() {
     if (s_trace) {
         char line[160];
         std::snprintf(line, sizeof line, "wrench aim: %s, %.1f units out, yaw %.0f, pitch %.0f, from %s", aim.hit,
-                      std::sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]), yaw * 57.29578f,
-                      pitch * 57.29578f, from_kind);
-        s_mod->info(line);
+                      std::sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]), yaw * OMNI_DEG_PER_RAD,
+                      pitch * OMNI_DEG_PER_RAD, from_kind);
+        game::mod().info(line);
     }
 }
 
 void throw_aim_facing() {
     throw_aim_end();
-    if (s_game_camera == 0 || s_hero == 0) {
+    if (s_game_camera == 0) {
         return;
     }
-    auto m = s_mod->memory();
-    const float facing = m.read<float>(s_hero + OMNI_HERO_FACING);
-    s_throw_saved[0] = m.read<float>(s_game_camera + 0x154);
-    s_throw_saved[1] = m.read<float>(s_game_camera + 0x158);
-    m.write<float>(s_game_camera + 0x154, kThrowLift);  // pitch 0: level
-    m.write<float>(s_game_camera + 0x158, facing);
+    const float facing = peek<float>(hero_at(OMNI_HERO_FACING));
+    s_throw_saved[0] = peek<float>(s_game_camera + OMNI_GAME_CAMERA_PITCH);
+    s_throw_saved[1] = peek<float>(s_game_camera + OMNI_GAME_CAMERA_YAW);
+    poke<float>(s_game_camera + OMNI_GAME_CAMERA_PITCH, kThrowLift);  // pitch 0: level
+    poke<float>(s_game_camera + OMNI_GAME_CAMERA_YAW, facing);
     s_throw_aimed = true;
     if (s_trace) {
         char line[96];
-        std::snprintf(line, sizeof line, "wrench aim: along his facing, yaw %.0f", facing * 57.29578f);
-        s_mod->info(line);
+        std::snprintf(line, sizeof line, "wrench aim: along his facing, yaw %.0f", facing * OMNI_DEG_PER_RAD);
+        game::mod().info(line);
     }
 }
 
@@ -2017,9 +1981,8 @@ void throw_aim_end() {
     if (!s_throw_aimed) {
         return;
     }
-    auto m = s_mod->memory();
-    m.write<float>(s_game_camera + 0x154, s_throw_saved[0]);
-    m.write<float>(s_game_camera + 0x158, s_throw_saved[1]);
+    poke<float>(s_game_camera + OMNI_GAME_CAMERA_PITCH, s_throw_saved[0]);
+    poke<float>(s_game_camera + OMNI_GAME_CAMERA_YAW, s_throw_saved[1]);
     s_throw_aimed = false;
 }
 
@@ -2029,14 +1992,13 @@ void throw_track() {
     if (s_fly_moby == 0 || !s_trace) {
         return;
     }
-    auto m = s_mod->memory();
-    const bool flying = m.read<std::uint8_t>(s_fly_moby + OMNI_MOBY_STATE) == 10;
+    const bool flying = peek<std::uint8_t>(s_fly_moby + OMNI_MOBY_STATE) == G1_WRENCH_FLYING;
     if (flying) {
         s_fly_seen = true;
         ++s_fly_ticks;
         float d2 = 0.0f;
         for (int i = 0; i < 3; ++i) {
-            const float d = m.read<float>(s_fly_moby + OMNI_MOBY_POS + 4u * i) - s_fly_from[i];
+            const float d = peek<float>(s_fly_moby + OMNI_MOBY_POS + 4u * i) - s_fly_from[i];
             d2 += d * d;
         }
         s_fly_far = std::fmax(s_fly_far, std::sqrt(d2));
@@ -2045,7 +2007,7 @@ void throw_track() {
         char line[120];
         std::snprintf(line, sizeof line, "wrench flew: %.1f units at most, %d ticks out and back%s", s_fly_far,
                       s_fly_ticks, s_fly_seen ? "" : " (never seen flying)");
-        s_mod->info(line);
+        game::mod().info(line);
         s_fly_moby = 0;
     }
 }
@@ -2058,11 +2020,10 @@ bool green_marker_queued() {
     if (!game::valid(s_queue)) {
         return false;
     }
-    auto m = s_mod->memory();
-    const int n = m.read<std::int32_t>(s_queue + 0xC0);
+    const int n = peek<std::int32_t>(s_queue + G1_RETICLE_COUNT);
     for (int i = 0; i < n && i < 4; ++i) {
-        const openrac::gaddr e = s_queue + 0x30u * static_cast<std::uint32_t>(i);
-        if (m.read<std::int16_t>(e + 0x24) != 0 && g1_green_marker(m.read<std::uint32_t>(e + 0x14))) {
+        const openrac::gaddr e = s_queue + G1_RETICLE_ENTRY * static_cast<std::uint32_t>(i);
+        if (peek<std::int16_t>(e + G1_RETICLE_PLACED) != 0 && g1_green_marker(peek<std::uint32_t>(e + G1_RETICLE_COLOUR))) {
             return true;
         }
     }
@@ -2072,48 +2033,47 @@ bool green_marker_queued() {
 
 void after_level_tick() {
     // The green marker rule: shown only with the reticles shown (hidden, below, they never reach the screen).
-    s_green_marker = s_reticles == 0 && green_marker_queued();
-    if (s_reticles == 0 || !game::valid(s_queue)) {
+    s_green_marker = s_reticles == Reticles::Shown && green_marker_queued();
+    if (s_reticles == Reticles::Shown || !game::valid(s_queue)) {
         return;
     }
-    auto m = s_mod->memory();
 
     // The green target markers leave the queue; the rest keep their order.
-    const int n = m.read<std::int32_t>(s_queue + 0xC0);
+    const int n = peek<std::int32_t>(s_queue + G1_RETICLE_COUNT);
     if (n > 0 && n <= 4) {
         int kept = 0;
         for (int i = 0; i < n; ++i) {
-            const openrac::gaddr e = s_queue + 0x30u * static_cast<std::uint32_t>(i);
-            const std::uint32_t colour = m.read<std::uint32_t>(e + 0x14);
-            const std::int32_t kind = m.read<std::int32_t>(e + 0x18);
-            const bool placed = m.read<std::int16_t>(e + 0x24) != 0;
+            const openrac::gaddr e = s_queue + G1_RETICLE_ENTRY * static_cast<std::uint32_t>(i);
+            const std::uint32_t colour = peek<std::uint32_t>(e + G1_RETICLE_COLOUR);
+            const std::int32_t kind = peek<std::int32_t>(e + G1_RETICLE_PICTURE);
+            const bool placed = peek<std::int16_t>(e + G1_RETICLE_PLACED) != 0;
             const bool marker = placed && colour == G1_COLOUR_MARKER_GREEN
                                 && (kind == G1_RETICLE_BLASTER || kind == G1_RETICLE_RYNO || kind == G1_RETICLE_DEVASTATOR);
             if (marker) {
                 continue;
             }
             if (kept != i) {
-                const openrac::gaddr to = s_queue + 0x30u * static_cast<std::uint32_t>(kept);
-                for (std::uint32_t w = 0; w < 0x30; w += 4) {
-                    m.write<std::uint32_t>(to + w, m.read<std::uint32_t>(e + w));
+                const openrac::gaddr to = s_queue + G1_RETICLE_ENTRY * static_cast<std::uint32_t>(kept);
+                for (std::uint32_t w = 0; w < G1_RETICLE_ENTRY; w += 4) {
+                    poke<std::uint32_t>(to + w, peek<std::uint32_t>(e + w));
                 }
             }
             ++kept;
         }
         if (kept != n) {
-            m.write<std::int32_t>(s_queue + 0xC0, kept);
+            poke<std::int32_t>(s_queue + G1_RETICLE_COUNT, kept);
         }
     }
 
     // Off: the Devastator's missiles (G1_CLASS_DEVASTATOR_MISSILE) fly on without a target (pvars +0x18).
-    if (s_reticles == 2) {
+    if (s_reticles == Reticles::Off) {
         game::each_live_moby([&](openrac::gaddr o) {
-            if (m.read<std::int16_t>(o + OMNI_MOBY_OCLASS) != G1_CLASS_DEVASTATOR_MISSILE) {
+            if (peek<std::int16_t>(o + OMNI_MOBY_OCLASS) != G1_CLASS_DEVASTATOR_MISSILE) {
                 return true;
             }
-            const openrac::gaddr pv = m.read<std::uint32_t>(o + OMNI_MOBY_DATA);
-            if (game::valid(pv) && m.read<std::uint32_t>(pv + 0x18) != 0) {
-                m.write<std::uint32_t>(pv + 0x18, 0);
+            const openrac::gaddr pv = peek<std::uint32_t>(o + OMNI_MOBY_DATA);
+            if (game::valid(pv) && peek<std::uint32_t>(pv + G1_DEVASTATOR_MISSILE_TARGET) != 0) {
+                poke<std::uint32_t>(pv + G1_DEVASTATOR_MISSILE_TARGET, 0);
             }
             return true;
         });

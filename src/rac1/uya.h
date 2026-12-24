@@ -20,8 +20,8 @@
  *     0.45 / 0.7 past 2.1 / 1.7. rac1 with the pack (L00 0x2147F4-0x21496C, read on the disc,
  *     2026-12-20): 8.75 cut past 2.7 / 2.1, no ceiling test.
  */
-#ifndef G1_UYA_MOVEMENT_UYA_H
-#define G1_UYA_MOVEMENT_UYA_H
+#ifndef OMNI_RAC1_UYA_H
+#define OMNI_RAC1_UYA_H
 
 #include <math.h>
 #include "rac1/data/rac1_numbers.h"
@@ -123,7 +123,7 @@ typedef struct uya_jump {
 
 /* Returns whether `state` gets UYA's entry values: the jump and the running jump. */
 static inline int uya_has_jump(int state) {
-    return state == 0x7 || state == 0x9;
+    return state == G1_STATE_JUMP || state == G1_STATE_RUN_JUMP;
 }
 
 /* Returns UYA's entry values for the jump and the running jump, at this tick. The ramp is kept
@@ -372,4 +372,4 @@ static inline float uya_slam_extra(float vz, int timer, float ground, const omni
     return uya - rac1;
 }
 
-#endif /* G1_UYA_MOVEMENT_UYA_H */
+#endif /* OMNI_RAC1_UYA_H */

@@ -5,7 +5,6 @@
 #include "rac1/debug_view.h"
 
 #include <cmath>
-#include <cstdio>
 #include <string>
 
 #include "rac1/connect.h"
@@ -16,17 +15,17 @@ namespace omni_controls::rac1::debug_view {
 
 namespace {
 
-bool g_laser = false;
-bool g_panel = false;
-bool g_label = false;
-bool g_no_overlay = false;  // this OpenRAC can't draw on screen (found at the start): every view stays off
-bool g_spheres = false;
-Sphere g_sphere[kSphereMax];
-int g_sphere_count = 0;
-Line g_line[kLineMax];
-int g_line_count = 0;
-std::string g_panel_text;
-std::string g_label_text[kLabelCount];
+bool s_laser = false;
+bool s_panel = false;
+bool s_label = false;
+bool s_no_overlay = false;  // this OpenRAC can't draw on screen (found at the start): every view stays off
+bool s_spheres = false;
+Sphere s_sphere[kSphereMax];
+int s_sphere_count = 0;
+Line s_line[kLineMax];
+int s_line_count = 0;
+std::string s_panel_text;
+std::string s_label_text[kLabelCount];
 
 constexpr std::uint32_t kGreen = 0x40FF40E0u;
 constexpr std::uint32_t kRed = 0xFF3030E0u;
@@ -117,17 +116,17 @@ void world_wire_sphere(const openrac_overlay* o, const Sphere& s) {
 }
 
 void draw_spheres(const openrac_overlay* o) {
-    for (int i = 0; i < g_sphere_count; ++i) {
-        world_wire_sphere(o, g_sphere[i]);
+    for (int i = 0; i < s_sphere_count; ++i) {
+        world_wire_sphere(o, s_sphere[i]);
     }
-    for (int i = 0; i < g_line_count; ++i) {
-        world_line(o, g_line[i].from, g_line[i].to, g_line[i].rgba, 1.5f, 48);
+    for (int i = 0; i < s_line_count; ++i) {
+        world_line(o, s_line[i].from, s_line[i].to, s_line[i].rgba, 1.5f, 48);
     }
 }
 
 // Returns how far down the screen it reaches (0: not drawn).
 float draw_panel(const openrac_overlay* o) {
-    if (g_panel_text.empty()) {
+    if (s_panel_text.empty()) {
         return 0.0f;
     }
     constexpr float kLine = 9.0f;
@@ -136,8 +135,8 @@ float draw_panel(const openrac_overlay* o) {
     float widest = 0.0f;
     std::size_t start = 0;
     while (true) {
-        const std::size_t end = g_panel_text.find('\n', start);
-        const std::string line = g_panel_text.substr(start, end == std::string::npos ? std::string::npos : end - start);
+        const std::size_t end = s_panel_text.find('\n', start);
+        const std::string line = s_panel_text.substr(start, end == std::string::npos ? std::string::npos : end - start);
         if (o->text_width) {
             widest = std::fmax(widest, o->text_width(o->context, kLine - 1.0f, line.c_str()));
         }
@@ -153,8 +152,8 @@ float draw_panel(const openrac_overlay* o) {
     o->rect(o->context, kX - 3.0f, kY - 2.0f, widest + 6.0f, lines * kLine + 4.0f, kPanelBack);
     start = 0;
     for (int i = 0; i < lines; ++i) {
-        const std::size_t end = g_panel_text.find('\n', start);
-        const std::string line = g_panel_text.substr(start, end == std::string::npos ? std::string::npos : end - start);
+        const std::size_t end = s_panel_text.find('\n', start);
+        const std::string line = s_panel_text.substr(start, end == std::string::npos ? std::string::npos : end - start);
         o->text(o->context, kX, kY + i * kLine, kLine - 1.0f, kLabel, line.c_str());
         start = end + 1;
     }
@@ -165,7 +164,7 @@ float draw_panel(const openrac_overlay* o) {
 void draw_labels(const openrac_overlay* o, float top) {
     constexpr float kHeight = 12.0f;
     float y = top + 6.0f;
-    for (const std::string& line : g_label_text) {
+    for (const std::string& line : s_label_text) {
         if (line.empty()) {
             continue;
         }
@@ -184,14 +183,14 @@ void draw(void* /*user*/, const openrac_overlay* o) {
     if (!o || !o->rect || !o->text || !o->project) {
         return;
     }
-    if (g_laser) {
+    if (s_laser) {
         draw_laser(o);
     }
-    if (g_spheres) {
+    if (s_spheres) {
         draw_spheres(o);
     }
-    const float panel_bottom = g_panel ? draw_panel(o) : 0.0f;
-    if (g_label) {
+    const float panel_bottom = s_panel ? draw_panel(o) : 0.0f;
+    if (s_label) {
         draw_labels(o, panel_bottom);
     }
 }
@@ -200,60 +199,60 @@ void draw(void* /*user*/, const openrac_overlay* o) {
 
 bool load(openrac::Mod& mod, bool aim_laser, bool info_panel, bool labels, bool shapes) {
     if (connect::first()) {
-        g_no_overlay = false;
-        g_panel_text.clear();
-        for (std::string& line : g_label_text) {
+        s_no_overlay = false;
+        s_panel_text.clear();
+        for (std::string& line : s_label_text) {
             line.clear();
         }
         // The drawer whatever the settings (connect.h): any view may be switched on while playing.
         overlay::add(draw);  // the mod's one overlay callback, taken once every part has loaded (overlay.h)
     }
     if (!labels) {
-        for (std::string& line : g_label_text) {
+        for (std::string& line : s_label_text) {
             line.clear();
         }
     }
-    const bool can = !g_no_overlay;
-    g_laser = aim_laser && can;
-    g_spheres = shapes && can;
-    g_sphere_count = 0;
-    g_line_count = 0;
-    g_panel = info_panel && can;
-    g_label = labels && can;
-    lock_cam::set_probe(g_laser);
+    const bool can = !s_no_overlay;
+    s_laser = aim_laser && can;
+    s_spheres = shapes && can;
+    s_sphere_count = 0;
+    s_line_count = 0;
+    s_panel = info_panel && can;
+    s_label = labels && can;
+    lock_cam::set_probe(s_laser);
     (void)mod;
     return true;
 }
 
 void no_overlay(openrac::Mod& mod) {
-    g_no_overlay = true;
-    if (!g_laser && !g_panel && !g_label && !g_spheres) {
+    s_no_overlay = true;
+    if (!s_laser && !s_panel && !s_label && !s_spheres) {
         return;
     }
     mod.warn("The debug views need a newer OpenRAC (on-screen drawing): they stay off.");
-    g_laser = g_panel = g_label = g_spheres = false;
+    s_laser = s_panel = s_label = s_spheres = false;
     lock_cam::set_probe(false);
 }
 
-void set_panel(const std::string& text) { g_panel_text = text; }
+void set_panel(const std::string& text) { s_panel_text = text; }
 
 void set_spheres(const Sphere* spheres, int count) {
-    g_sphere_count = 0;
+    s_sphere_count = 0;
     for (int i = 0; i < count && i < kSphereMax; ++i) {
-        g_sphere[g_sphere_count++] = spheres[i];
+        s_sphere[s_sphere_count++] = spheres[i];
     }
 }
 
 void set_lines(const Line* lines, int count) {
-    g_line_count = 0;
+    s_line_count = 0;
     for (int i = 0; i < count && i < kLineMax; ++i) {
-        g_line[g_line_count++] = lines[i];
+        s_line[s_line_count++] = lines[i];
     }
 }
 
 void set_label(Label which, const std::string& text) {
     if (which >= 0 && which < kLabelCount) {
-        g_label_text[which] = text;
+        s_label_text[which] = text;
     }
 }
 

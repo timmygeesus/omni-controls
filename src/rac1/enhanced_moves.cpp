@@ -3,7 +3,6 @@
 // Omni Controls: enhanced moves (enhanced_moves.h), by part.
 #include "rac1/enhanced_moves.h"
 
-#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -15,7 +14,6 @@
 #include "rac1/game_access.h"
 #include "rac1/move/air.h"
 #include "rac1/move/angles.h"
-#include "rac1/move/pad.h"
 #include "rac1/move/wrench.h"
 #include "rac1/steer.h"
 #include "rac1/stick_response.h"
@@ -43,9 +41,7 @@ void say(const std::string& text) {
 // A button of `mask` pressed in the newest n polls of the press history, as the game's pad_pressed_within.
 bool pressed_within(std::uint32_t mask, int n) {
     for (int i = 1; i <= n && i <= OMNI_PAD_HIST_LEN; ++i) {
-        const int slot = static_cast<int>(OMNI_PAD_HIST_BTN)
-                         + 4 * omni_pad_ring_slot(peek<int16_t>(pad_at(OMNI_PAD_HIST_IDX)), i);
-        if (peek<std::uint32_t>(pad_at(static_cast<std::uint32_t>(slot))) & mask) {
+        if (peek<std::uint32_t>(game::ring_buttons(game::ring_slot(i))) & mask) {
             return true;
         }
     }
@@ -209,7 +205,7 @@ void water_jump_entry(int st, bool first, const omni_tick& t) {
 // Whether rac1 already pushes the double jump at UYA's speed: with the pack the game checks in
 // slot 3 (hero_integrate_velocity's hero_slot_item_id(3) == 3) and not disabled.
 bool rac1_full_push() {
-    return peek<int32_t>(hero_at(OMNI_HERO_PACK_STATE)) == 2 && peek<int32_t>(hero_at(OMNI_HERO_PACK_ID)) == 3
+    return peek<int32_t>(hero_at(OMNI_HERO_PACK_STATE)) == G1_PACK_ON && peek<int32_t>(hero_at(OMNI_HERO_PACK_ID)) == G1_ITEM_THRUSTER_PACK
            && peek<int16_t>(hero_at(OMNI_HERO_PACK_DISABLED)) == 0;
 }
 
@@ -368,7 +364,7 @@ void follow_swing_plan(int st, const omni_tick& t) {
 // (or well off the ground).
 bool fire_double_jump_ok(const omni_tick& t) {
     const int st = peek<int32_t>(hero_at(OMNI_HERO_STATE));
-    if (st != 0x7 && st != 0x9 && st != 0xD && st != 0xF) {
+    if (st != G1_STATE_JUMP && st != G1_STATE_RUN_JUMP && st != G1_STATE_THRUSTER_HIGH_JUMP && st != G1_STATE_HELI_HIGH_JUMP) {
         return false;
     }
     if (peek<std::uint8_t>(hero_at(OMNI_HERO_ITEM_ANIM)) == 0 || peek<std::uint8_t>(hero_at(OMNI_HERO_CAN_DOUBLE_JUMP)) == 0) {
@@ -449,12 +445,10 @@ void reset() {
     s_idle_clamp = false;
 }
 
-void connect(openrac::Mod& mod, bool disc_known) {
-    if (disc_known) {
-        s_enter_state = nullptr;
-        if (mod.has_hook_entry() && mod.api().hook_entry != nullptr) {
-            s_enter_state = mod.hook_entry<hp::Hero_EnterMoveState>();
-        }
+void connect(openrac::Mod& mod) {
+    s_enter_state = nullptr;
+    if (mod.has_hook_entry() && mod.api().hook_entry != nullptr) {
+        s_enter_state = mod.hook_entry<hp::Hero_EnterMoveState>();
     }
     if (s_cfg.throw_gives_way && s_enter_state == nullptr) {
         mod.warn("A standing throw giving way to the stick needs a newer OpenRAC (hook entries): it stays off.");
@@ -467,6 +461,7 @@ void connect(openrac::Mod& mod, bool disc_known) {
     }
 }
 
+namespace {
 // How far the stick may turn him in this move, radians either side; 0: not a pack's long jump, or not steered. One switch
 // for both packs (owner, 1.2.587), whatever Responsive movement is.
 float long_jump_limit(int st) {
@@ -513,6 +508,7 @@ void long_jump_steer(int st, bool first, const omni_tick& t) {
     poke<float>(hero_at(OMNI_HERO_VELOCITY), vx * c - vy * s);
     poke<float>(hero_at(OMNI_HERO_VELOCITY + 4), vx * s + vy * c);
 }
+}  // namespace
 
 void before_movement(int st, bool on, bool first, bool strafe_landing, const omni_tick& t) {
     s_push_pending = false;
@@ -545,8 +541,8 @@ void before_movement(int st, bool on, bool first, bool strafe_landing, const omn
         }
     }
 
-    // The hyper-strike (0x14): its speed and tick now, for Up Your Arsenal's tick counts.
-    if (s_cfg.wrench && st == 0x14 && normal_ground()) {
+    // The hyper-strike: its speed and tick now, for Up Your Arsenal's tick counts.
+    if (s_cfg.wrench && st == G1_STATE_WRENCH_SLAM && normal_ground()) {
         s_slam_pending = true;
         s_push_vz = peek<float>(hero_at(OMNI_HERO_VELOCITY + 8));
         s_slam_timer = peek<int32_t>(hero_at(OMNI_HERO_STATE_TIMER));
@@ -580,7 +576,7 @@ void after_movement(const omni_tick& t) {
     }
     s_push_pending = false;
 
-    if (s_slam_pending && peek<int32_t>(hero_at(OMNI_HERO_STATE)) == 0x14) {
+    if (s_slam_pending && peek<int32_t>(hero_at(OMNI_HERO_STATE)) == G1_STATE_WRENCH_SLAM) {
         const float extra = uya_slam_extra(s_push_vz, s_slam_timer, s_slam_ground, &t);
         if (extra != 0.0f) {
             poke<float>(hero_at(OMNI_HERO_VELOCITY + 8), peek<float>(hero_at(OMNI_HERO_VELOCITY + 8)) + extra);
@@ -601,7 +597,8 @@ float air_steer_step(float step, const omni_tick& t) {
 }
 
 bool landing_jump(int st) {
-    return st == 0x7 || st == 0x9 || st == 0xD || st == 0xE || st == 0xF;
+    return st == G1_STATE_JUMP || st == G1_STATE_RUN_JUMP || st == G1_STATE_THRUSTER_HIGH_JUMP || st == G1_STATE_DOUBLE_JUMP
+           || st == G1_STATE_HELI_HIGH_JUMP;
 }
 
 void landing_keeps_speed() {
@@ -636,8 +633,8 @@ void trace_landing(bool strafe_held, const omni_tick& t) {
                 "move %4.0f face %4.0f stick %4.0f (%.2f) | fixed %d boost %.2f",
                 s_land_tick, st, peek<int32_t>(hero_at(OMNI_HERO_PREV_STATE)), rail, strafe_held ? 1 : 0,
                 peek<float>(hero_at(OMNI_HERO_GROUND_SPEED)) / ft, peek<float>(hero_at(OMNI_HERO_FLAT_SPEED)) / ft,
-                peek<float>(hero_at(OMNI_HERO_TARGET_SPEED)) / ft, std::atan2(vy, vx) * 57.29578f,
-                peek<float>(hero_at(OMNI_HERO_FACING)) * 57.29578f, peek<float>(hero_at(OMNI_HERO_MOVE_YAW)) * 57.29578f,
+                peek<float>(hero_at(OMNI_HERO_TARGET_SPEED)) / ft, std::atan2(vy, vx) * OMNI_DEG_PER_RAD,
+                peek<float>(hero_at(OMNI_HERO_FACING)) * OMNI_DEG_PER_RAD, peek<float>(hero_at(OMNI_HERO_MOVE_YAW)) * OMNI_DEG_PER_RAD,
                 peek<float>(hero_at(OMNI_HERO_STICK)), s_land_fixed, s_land_boost / ft
             );
             game::mod().info(line);
@@ -664,6 +661,7 @@ bool stands_on_landing(int32_t asked) {
            && peek<float>(hero_at(OMNI_HERO_STICK)) <= 0.3f;
 }
 
+namespace {
 // His slide capped at `cut` (a tick's): his momentum and his ground speed.
 void cap_slide(float cut) {
     float m[3], len = 0.0f;
@@ -681,6 +679,7 @@ void cap_slide(float cut) {
         poke<float>(hero_at(OMNI_HERO_GROUND_SPEED), cut);
     }
 }
+}  // namespace
 
 void cut_landing_slide(const omni_tick& t) {
     cap_slide(1.5f * t.ft);
@@ -763,7 +762,7 @@ void crouch_waits(int st, const omni_tick& t) {
 
 void throw_gives_way() {
     if (!s_cfg.throw_gives_way || s_enter_state == nullptr
-        || peek<int32_t>(hero_at(OMNI_HERO_STATE)) != G1_STATE_STAND_THROW
+        || peek<int32_t>(hero_at(OMNI_HERO_STATE)) != G1_STATE_STANDING_GLOVE_THROW
         || peek<float>(hero_at(OMNI_HERO_ANIM_FRAME)) < G1_STAND_THROW_RELEASE
         || peek<float>(hero_at(OMNI_HERO_STICK)) < kGiveWayStick
         || pressed_within(peek<std::uint32_t>(hero_at(OMNI_HERO_ITEM_MASK)), G1_ITEM_FIRE_POLLS)) {

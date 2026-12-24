@@ -5,12 +5,14 @@
 // the gun points (the crosshair in the passive camera), or at the crosshair's enemy with crosshair targeting,
 // with the game's reach, never homing on a target of the game's choosing, and keeps the turn it left
 // the gun with (or, with suck_cannon_face_camera, faces the camera's way). A module of its own, so it can become a mod of its own later.
-#ifndef UYA_MOVEMENT_SUCK_CANNON_H
-#define UYA_MOVEMENT_SUCK_CANNON_H
+#ifndef OMNI_RAC1_SUCK_CANNON_H
+#define OMNI_RAC1_SUCK_CANNON_H
 
 #include "openrac/mod.hpp"
 #include "rac1/data/addresses.h"
 #include "rac1/debug_view.h"
+
+#include <string>
 
 namespace omni_controls::rac1::suck_cannon {
 
@@ -28,14 +30,22 @@ namespace omni_controls::rac1::suck_cannon {
 // shot.direct_hit: "Modified Suck Cannon: direct hits hurt" (suck_cannon_direct_hit): what a shot hits is sent
 // the game's own hit (G1_SUCK_SHOT_DAMAGE); off, only the blast hurts (owner 1.2.284).
 // arc_line_on: Debug "Arc lines (Slash)" (arc_lines): the arc a shot fired now would fly (arc_lines; arc on only).
-// infinite_on: Debug "Infinite Suck Cannon ammo (F9)" (suck_infinite_ammo): while F9 has it on, a fired
+// infinite_on: Debug "Infinite Suck Cannon ammo (End)" (suck_infinite_ammo): while the End key has it on, a fired
 // enemy goes back into the gun where its shot ends instead of bursting (recycle).
 // pull_aim_on: setting "Suck Cannon pulls where the camera looks" (suck_cannon_pull_aim): in third person
 // the pull aims up and down at the crosshair's point in the passive camera.
 // shot.fired_pose: "Modified Suck Cannon: fired enemies leave in their flying pose" (suck_cannon_fired_pose): at the
 // fire the game's 20-tick blend from the in-gun pose into the enemy's fired animation is ended at once.
-// shot.spin: "Modified Suck Cannon: fired enemies roll forward (turns a second)" (suck_cannon_spin_speed): it turns
-// head over heels round its own left (spin).
+// shot.spin: "Suck Cannon: fired enemies turn (turns a second)" (suck_cannon_spin_speed): how fast it turns in
+// flight; shot.spin_way: "Suck Cannon: fired enemies turn" (suck_cannon_spin_way): what it turns round (SpinWay).
+// How a fired enemy turns in flight: a line each in suck_cannon.cpp's k_spin_ways (the setting's value, its axis).
+enum class SpinWay {
+    kClockwise,    // "clockwise": round the camera's way, clockwise as the player sees it (owner, 1.2.625)
+    kRollForward,  // "roll_forward": head over heels round its own left (owner, 1.2.292)
+};
+// The way a suck_cannon_spin_way value names (one not known: the default's, clockwise).
+SpinWay spin_way_of(const std::string& value);
+
 struct ShotSettings {
     bool arc = false;
     float speed = 1.0f;
@@ -43,10 +53,11 @@ struct ShotSettings {
     bool direct_hit = true;
     bool fired_pose = false;
     float spin = 0.0f;  // suck_cannon_spin_speed: turns a second (0: none)
+    SpinWay spin_way = SpinWay::kClockwise;  // suck_cannon_spin_way
 };
 // `on`: the setting. Its hook is taken at the start whatever it is (connect.h); called again when a setting changes
 // while playing (the blast stays as the start had it: its hit watch is start-only). Returns whether it is on.
-bool load(openrac::Mod& mod, const omni_disc& disc, bool on, bool trace, bool blast_on, bool face_camera_on,
+bool load(openrac::Mod& mod, bool on, bool trace, bool blast_on, bool face_camera_on,
           const ShotSettings& shot, bool arc_line_on, bool infinite_on, bool pull_aim_on, std::string& why);
 // A shot in flight or bursting (a setting change waits for none: game.cpp's quiet moment).
 bool busy();
@@ -69,4 +80,4 @@ int arc_lines(debug_view::Line* out, int max);
 
 }  // namespace omni_controls::rac1::suck_cannon
 
-#endif  // UYA_MOVEMENT_SUCK_CANNON_H
+#endif  // OMNI_RAC1_SUCK_CANNON_H

@@ -12,6 +12,7 @@
 
 #include "settings_table.h"
 #include "version.h"
+#include "rac1/mod_files.h"
 #include "rac1/overlay.h"
 
 namespace omni_controls::rac1::developer_link {
@@ -31,7 +32,6 @@ constexpr auto kNoteTime = std::chrono::seconds(4);            // how long a not
 constexpr int kNoteLines = 5;                                  // settings named in a note (then "and N more")
 
 openrac::Mod* s_mod = nullptr;
-bool s_trace = false;
 std::string s_changes_file, s_status_file;
 Changes s_changes;        // the program's changes, as last read
 Changes s_taken;          // those the last settings pass took
@@ -48,14 +48,7 @@ Used s_used;              // every setting's value as the last settings pass too
 std::vector<std::string> s_note;
 Clock::time_point s_note_until{};
 
-std::string trim(const std::string& s) {
-    const auto a = s.find_first_not_of(" \t\r\n");
-    if (a == std::string::npos) {
-        return "";
-    }
-    const auto b = s.find_last_not_of(" \t\r\n");
-    return s.substr(a, b - a + 1);
-}
+using mod_files::trim;
 
 // Reads the program's file. False when it can't be read whole (written just now: the last read stands).
 bool read_changes(Changes& out, long& number) {
@@ -194,9 +187,8 @@ void draw(void* /*user*/, const openrac_overlay* o) {
 
 }  // namespace
 
-bool load(openrac::Mod& mod, bool trace) {
+bool load(openrac::Mod& mod) {
     s_mod = &mod;
-    s_trace = trace;
     s_changes.clear();
     s_taken.clear();
     s_number = s_taken_number = 0;
@@ -205,10 +197,8 @@ bool load(openrac::Mod& mod, bool trace) {
     s_note.clear();
     s_changes_file.clear();
     s_status_file.clear();
-    if (!mod.has_api_11() || mod.api().data_dir == nullptr) {  // (the test host has no folder call)
-        return false;
-    }
-    const std::string dir = mod.data_dir();
+    std::string why;  // (not said: the program shows nothing without its files)
+    const std::string dir = mod_files::data_folder(mod, why);
     if (dir.empty()) {
         return false;
     }

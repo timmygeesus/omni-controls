@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// If you'd like to build on Omni Controls, please contact me first by opening an issue on this
+// If you'd like to build on Omni Controls, please contact me by opening an issue on this
 // repository: https://github.com/timmygeesus/omni-controls
 //
 // Omni Controls: where OpenRAC enters the mod. Only the first Ratchet & Clank is supported; its

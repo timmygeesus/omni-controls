@@ -7,8 +7,8 @@
 // drawn red shows the lock-on; the Debug arc line (arc_lines, Slash) shows the path a throw now would fly. In the
 // Active Camera (Vanilla) the glove throws as the game does, but never picks or leads an enemy. A module of its own,
 // so it can become a mod of its own later.
-#ifndef UYA_MOVEMENT_BOMB_GLOVE_H
-#define UYA_MOVEMENT_BOMB_GLOVE_H
+#ifndef OMNI_RAC1_BOMB_GLOVE_H
+#define OMNI_RAC1_BOMB_GLOVE_H
 
 #include <cstdint>
 #include <string>
@@ -53,4 +53,4 @@ int arc_lines(debug_view::Line* out, int max);
 
 }  // namespace omni_controls::rac1::bomb_glove
 
-#endif  // UYA_MOVEMENT_BOMB_GLOVE_H
+#endif  // OMNI_RAC1_BOMB_GLOVE_H

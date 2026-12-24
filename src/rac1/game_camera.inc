@@ -727,7 +727,7 @@ bool camera_follows_him() { return move_turn() != MoveTurn::None; }
 float follow_off() {
     if (move_turn() == MoveTurn::Flight) {
         const float vx = peek<float>(hero_at(OMNI_HERO_VELOCITY)), vy = peek<float>(hero_at(OMNI_HERO_VELOCITY + 4));
-        return std::isfinite(vx) && std::isfinite(vy) ? std::remainder(std::atan2(vy, vx) - hk.view_yaw, 6.2831853f) : 0.0f;
+        return std::isfinite(vx) && std::isfinite(vy) ? std::remainder(std::atan2(vy, vx) - hk.view_yaw, OMNI_TURN) : 0.0f;
     }
     const float sx = peek<float>(pad_at(OMNI_PAD_MOVE_STICK)), sy = peek<float>(pad_at(OMNI_PAD_MOVE_STICK + 4));
     if (!std::isfinite(sx) || !std::isfinite(sy) || sx * sx + sy * sy < g_cam->follow_push * g_cam->follow_push) {
@@ -797,8 +797,8 @@ bool games_way_turn(ViewStep& s) {
     }
     const float dt = tick_seconds();
     const float k = 1.0f - std::exp(-dt / (kTime / 2.3f));
-    const float round = std::remainder(std::atan2(fy, fx) - s.yaw, 6.2831853f);
-    s.yaw = std::remainder(s.yaw + std::fmax(-kTop * dt, std::fmin(kTop * dt, round * k)), 6.2831853f);
+    const float round = std::remainder(std::atan2(fy, fx) - s.yaw, OMNI_TURN);
+    s.yaw = std::remainder(s.yaw + std::fmax(-kTop * dt, std::fmin(kTop * dt, round * k)), OMNI_TURN);
     const float pitch = std::fmax(g_cam->tilt_down, std::fmin(g_cam->tilt_up, pitch_of(fz)));
     s.pitch += (pitch - s.pitch) * k;
     return true;
@@ -837,7 +837,7 @@ ViewStep view_after_input() {
     if (opt.mouse_aim) {
         mouse_aim::turn(mouse_yaw, mouse_pitch);
     }
-    s.yaw = std::remainder(hk.view_yaw + s.yaw_rate + mouse_yaw, 6.2831853f);
+    s.yaw = std::remainder(hk.view_yaw + s.yaw_rate + mouse_yaw, OMNI_TURN);
     float turn = s.pitch_rate + mouse_pitch;
     if (exploring) {
         // Rift Apart's ends (1.2.376): slows over the last look_limit_ease, and from outside them (aiming
@@ -864,7 +864,7 @@ ViewStep view_after_input() {
     s.follow_rate = follow_rate_next(hk.follow_rate, s.touched, s.mouse);
     const float follow_turn = s.follow_rate * read_tick().fs / 60.0f;  // the yaw it turns the camera by this tick
     if (follow_turn != 0.0f) {
-        s.yaw = std::remainder(s.yaw + follow_turn, 6.2831853f);
+        s.yaw = std::remainder(s.yaw + follow_turn, OMNI_TURN);
     }
     s.games_way = games_way_turn(s);
     return s;
@@ -893,7 +893,7 @@ void close_step(float p[3]) {
 float pitch_scale(float pitch) {
     const auto& c = g_cam->pitch_curve;
     const int n = static_cast<int>(std::size(c));
-    const float deg = pitch * 57.29578f;
+    const float deg = pitch * OMNI_DEG_PER_RAD;
     if (deg <= c[0].pitch) {
         return c[0].scale;
     }
@@ -1095,9 +1095,9 @@ bool games_view_now(omni_view& out) {
     }
     float eye[3], f[3], u[3];
     for (std::uint32_t i = 0; i < 3; ++i) {
-        eye[i] = peek<float>(cam + 0x30 + 4 * i);
+        eye[i] = peek<float>(cam + OMNI_CAMERA_EYE + 4 * i);
         f[i] = peek<float>(cam + 4 * i);
-        u[i] = peek<float>(cam + 0x20 + 4 * i);
+        u[i] = peek<float>(cam + OMNI_VIEW_UP + 4 * i);
     }
     const float ff = f[0] * f[0] + f[1] * f[1] + f[2] * f[2], uu = u[0] * u[0] + u[1] * u[1] + u[2] * u[2];
     if (!(std::fabs(ff - 1.0f) < 0.05f) || !(std::fabs(uu - 1.0f) < 0.05f) || !std::isfinite(eye[0] + eye[1] + eye[2])) {
@@ -1129,10 +1129,10 @@ constexpr InterruptingView k_interrupting_views[] = {
 };
 
 const InterruptingView* interrupting_view_now() {
-    if (g_mod->loaded_level() < 0 || peek<std::uint32_t>(hero_at(OMNI_HERO_MOBY)) == 0) {
+    if (!game::hero_in_level()) {
         return nullptr;
     }
-    const int mode = peek<int32_t>(level_at(g_disc->cinematic_mode));
+    const int mode = game::scene_mode();
     for (const InterruptingView& v : k_interrupting_views) {
         if (v.mode == mode) {
             return &v;
@@ -1180,9 +1180,15 @@ bool away_just_over() {
 constexpr std::uint32_t kSwitchTicks = 4;  // the mod's camera is on a tick or two after the game's switch
 constexpr float kBackReach = 40.0f;        // a picture further than this from him is no picture of his play: a cut
 
-// After each tick: a camera of the game's the mod doesn't replace is the one shown, in play.
+// A camera of the game's the mod doesn't replace is the one shown, in play.
+bool games_own_camera_shown() {
+    const int kind = game_camera_kind();
+    return playing() && kind > 0 && replaced_camera(kind) == nullptr;
+}
+
+// After each tick: note it.
 void note_game_camera() {
-    if (playing() && game_camera_kind() > 0 && replaced_camera(game_camera_kind()) == nullptr) {
+    if (games_own_camera_shown()) {
         hk.game_cam_tick = hk.frame;
         hk.game_cam_seen = true;
     }
@@ -1229,7 +1235,7 @@ void handover_check_line(const char* what, const float eye_a[3], const float fwd
     }
     const float away = std::sqrt(d2);
     const float len = std::sqrt(la * lb);
-    const float round = len > 1e-6f ? std::acos(std::fmax(-1.0f, std::fmin(1.0f, dot / len))) * 57.29578f : 0.0f;
+    const float round = len > 1e-6f ? std::acos(std::fmax(-1.0f, std::fmin(1.0f, dot / len))) * OMNI_DEG_PER_RAD : 0.0f;
     const bool apart = !(away <= kCheckFar) || !(round <= kCheckRound);
     char text[320];
     std::snprintf(text, sizeof text,
@@ -1243,7 +1249,7 @@ void handover_check_line(const char* what, const float eye_a[3], const float fwd
 // from the mod's last one?
 void handover_check_out() {
     const int kind = game_camera_kind();
-    const bool game_has_it = playing() && kind > 0 && replaced_camera(kind) == nullptr;
+    const bool game_has_it = games_own_camera_shown();
     const bool first = game_has_it && !hk.check_game_was;
     hk.check_game_was = game_has_it;
     if (!opt.trace || !first || !hk.ours_seen || hk.frame - hk.ours_frame > 2) {
@@ -1376,9 +1382,7 @@ void shot_trace(const omni_view& shown, const omni_view& game, float w) {
     float at[3] = {}, pitch = 0.0f, yaw = 0.0f;
     int left = 0;
     if (valid(shot)) {
-        for (std::uint32_t i = 0; i < 3; ++i) {
-            at[i] = peek<float>(shot + OMNI_MOBY_POS + 4 * i);
-        }
+        game::peek3(shot + OMNI_MOBY_POS, at);
         pitch = peek<float>(shot + OMNI_MOBY_PITCH);
         yaw = peek<float>(shot + OMNI_MOBY_ANGLES + 8);
         const G1LaunchedShot* line = g1_steered_shot(state());
@@ -1549,120 +1553,88 @@ void glide_back_begin(bool plain, float time, const char* what) {
 
 // In the Active Camera (Vanilla)'s update, before it reads the stick: while the mod's camera is on (aiming or
 // not), the stick steps the held aim and the camera is told to leave the stick (its turn flags 1 and 2).
-void mods_cam_before_update(gaddr cam) {
-    // The game's camera has its own place back (the mod's view was shown last frame, even if it
-    // was let go or refused since).
-    if (hk.games_eye_dirty) {
-        hk.games_eye_dirty = false;
-        const gaddr eye = level_at(g_disc->game_camera) + OMNI_GAME_CAMERA_EYE;
-        for (std::uint32_t i = 0; i < 3; ++i) {
-            poke<float>(eye + 4 * i, hk.games_eye[i]);
-        }
+// The mod's camera comes on (mods_cam_before_update): its angles and every eased value start from where the view
+// is now, the game's or the mod's own easing back.
+void mods_cam_begin(gaddr cam) {
+    // From where the view is now (the game's, or ours easing back). After a shot he steered, or a view of the
+    // game's that only interrupted play (a vendor): as he left it.
+    const bool after_shot = shot_just_over();
+    if (!hk.mods_view_shown) {
+        handover_check_begin();
     }
-    const gaddr vars = peek<std::uint32_t>(cam + OMNI_CAMERA_VARS);
-    if (shot_just_over()) {  // the game's follow camera is back only since his update looked (hk's views)
-        hk.camera_view = passive_camera_active();
-        hk.blocks_view = modes_can_work();
-    }
-    const bool on = in_passive_camera() && playing() && valid(vars);
-    hk.follow_cam = cam;
-    hk.follow_cam_frame = hk.frame;
-    if (!on) {
-        if (hk.mods_cam_on) {
-            hk.mods_cam_release = g_cam->blend_out;
-            hk.handed_back = false;
+    if (!after_shot && away_just_over() && !hk.away->glide) {
+        hk.check_in = false;  // (the picture on screen was the menu's)
+        // As it was, to the number: no tick of his passed (the pause menu).
+        if (opt.trace) {
+            trace_event(std::string("camera: back from ") + hk.away->name + " view, carrying on as it was"
+                        + (hk.kept_back ? ", its glide too" : ""));
         }
-        hk.mods_cam_on = false;
-        return;
-    }
-    if (!hk.mods_cam_on && !hk.distance_saved) {
-        hk.saved_distance = peek<float>(vars + 0x15C);
-        for (std::uint32_t i = 0; i < 3; ++i) {
-            hk.saved_orbit[i] = peek<float>(vars + OMNI_CAMERA_ORBIT + 4 * i);
-        }
-        hk.distance_saved = true;
-    }
-    if (!hk.mods_cam_on) {
-        // From where the view is now (the game's, or ours easing back). After a shot he steered, or a view of the
-        // game's that only interrupted play (a vendor): as he left it.
-        const bool after_shot = shot_just_over();
-        if (!hk.mods_view_shown) {
-            handover_check_begin();
-        }
-        if (!after_shot && away_just_over() && !hk.away->glide) {
-            hk.check_in = false;  // (the picture on screen was the menu's)
-            // As it was, to the number: no tick of his passed (the pause menu).
-            if (opt.trace) {
-                trace_event(std::string("camera: back from ") + hk.away->name + " view, carrying on as it was"
-                            + (hk.kept_back ? ", its glide too" : ""));
+        hk.back_on = hk.kept_back;
+        hk.away = nullptr;
+    } else if (after_shot || away_just_over()) {
+        glide_back_begin(!after_shot, g_cam->shot_out, "the camera as he left it");  // (a glide, or a cut)
+        if (after_shot) {
+            hk.shot_from = hk.shot_shown;
+        } else {
+            // The game's last picture (the port's camera_view before this tick's picture is built: games_view_now).
+            openrac_camera last{};
+            hk.back_on = shown_view(last);  // (none: a cut)
+            if (hk.back_on) {
+                hk.shot_from = hk.shot_shown = view_of(last);
             }
-            hk.back_on = hk.kept_back;
             hk.away = nullptr;
-        } else if (after_shot || away_just_over()) {
-            glide_back_begin(!after_shot, g_cam->shot_out, "the camera as he left it");  // (a glide, or a cut)
-            if (after_shot) {
-                hk.shot_from = hk.shot_shown;
-            } else {
-                // The game's last picture (the port's camera_view before this tick's picture is built: games_view_now).
-                openrac_camera last{};
-                hk.back_on = shown_view(last);  // (none: a cut)
-                if (hk.back_on) {
-                    hk.shot_from = hk.shot_shown = view_of(last);
-                }
-                hk.away = nullptr;
-            }
+        }
+        hk.blend_ticks = g_cam->blend_in;
+        hk.blend_w = 1.0f;
+        hk.look_z = look_z_target(peek<float>(hero_at(OMNI_HERO_POS + 8)));
+        hk.look_vz = 0.0f;
+    } else if (hk.mods_view_shown) {
+        hk.view_yaw = std::atan2(hk.mods_view.forward[1], hk.mods_view.forward[0]);
+        hk.view_pitch = pitch_of(hk.mods_view.forward[2]);
+    } else {
+        hk.view_yaw = std::atan2(peek<float>(cam + 4), peek<float>(cam));
+        hk.view_pitch = pitch_of(peek<float>(cam + 8));
+        hk.blend_ticks = 0;
+        hk.blend_w = 0.0f;
+        pack_rise_reset();
+        hk.move_follow = 0.0f;
+        hk.move_following = false;
+        hk.look_z = look_z_target(peek<float>(hero_at(OMNI_HERO_POS + 8)));
+        hk.look_vz = 0.0f;
+        hk.wall_distance = g_cam->distance;
+        hk.wall_distance_v = 0.0f;
+        hk.wall_hold = 0.0f;
+        hk.side_now = 0.0f;
+        hk.side_used = 0.0f;
+        hk.close_now = 0.0f;
+        hk.close_drop = 0.0f;
+        hk.pitch_now = in_aiming() ? 0.0f : 1.0f;
+        hk.free_distance = g_cam->distance;
+        hk.cam_idle = 0.0f;
+        hk.settle_help = 0.0f;
+        hk.follow_rate = 0.0f;
+        hk.stretch = 0.0f;
+        hk.explore_now = explore_wanted() ? 1.0f : 0.0f;
+        hk.explore_drop = hk.explore_now * (g_cam->eye_height - g_cam->explore_height);
+        hk.glide_frame = 0.0f;
+        hk.glide_drop = 0.0f;
+        // The game blends or hands the view back from another camera of its own: the picture glides from the
+        // game's last one (game_hands_back), in place of the 12-tick ease from this camera's own record.
+        openrac_camera last{};
+        if (game_hands_back(cam) && shown_view(last) && view_of_his_play(last)) {
+            glide_back_begin(true, g_cam->game_back, "the mod's camera from the game's");
+            hk.shot_from = hk.shot_shown = view_of(last);
             hk.blend_ticks = g_cam->blend_in;
             hk.blend_w = 1.0f;
-            hk.look_z = look_z_target(peek<float>(hero_at(OMNI_HERO_POS + 8)));
-            hk.look_vz = 0.0f;
-        } else if (hk.mods_view_shown) {
-            hk.view_yaw = std::atan2(hk.mods_view.forward[1], hk.mods_view.forward[0]);
-            hk.view_pitch = pitch_of(hk.mods_view.forward[2]);
-        } else {
-            hk.view_yaw = std::atan2(peek<float>(cam + 4), peek<float>(cam));
-            hk.view_pitch = pitch_of(peek<float>(cam + 8));
-            hk.blend_ticks = 0;
-            hk.blend_w = 0.0f;
-            pack_rise_reset();
-            hk.move_follow = 0.0f;
-            hk.move_following = false;
-            hk.look_z = look_z_target(peek<float>(hero_at(OMNI_HERO_POS + 8)));
-            hk.look_vz = 0.0f;
-            hk.wall_distance = g_cam->distance;
-            hk.wall_distance_v = 0.0f;
-            hk.wall_hold = 0.0f;
-            hk.side_now = 0.0f;
-            hk.side_used = 0.0f;
-            hk.close_now = 0.0f;
-            hk.close_drop = 0.0f;
-            hk.pitch_now = in_aiming() ? 0.0f : 1.0f;
-            hk.free_distance = g_cam->distance;
-            hk.cam_idle = 0.0f;
-            hk.settle_help = 0.0f;
-            hk.follow_rate = 0.0f;
-            hk.stretch = 0.0f;
-            hk.explore_now = explore_wanted() ? 1.0f : 0.0f;
-            hk.explore_drop = hk.explore_now * (g_cam->eye_height - g_cam->explore_height);
-            hk.glide_frame = 0.0f;
-            hk.glide_drop = 0.0f;
-            // The game blends or hands the view back from another camera of its own: the picture glides from the
-            // game's last one (game_hands_back), in place of the 12-tick ease from this camera's own record.
-            openrac_camera last{};
-            if (game_hands_back(cam) && shown_view(last) && view_of_his_play(last)) {
-                glide_back_begin(true, g_cam->game_back, "the mod's camera from the game's");
-                hk.shot_from = hk.shot_shown = view_of(last);
-                hk.blend_ticks = g_cam->blend_in;
-                hk.blend_w = 1.0f;
-            }
         }
-        hk.view_pitch = std::fmax(g_cam->tilt_down, std::fmin(g_cam->tilt_up, hk.view_pitch));
-        hk.view_yaw_rate = hk.view_pitch_rate = 0.0f;
     }
-    hk.mods_cam_on = true;
-    hk.mods_cam_release = 0;
-    hk.ours_seen = true;  // (away_watch)
-    hk.ours_frame = hk.frame;
+    hk.view_pitch = std::fmax(g_cam->tilt_down, std::fmin(g_cam->tilt_up, hk.view_pitch));
+    hk.view_yaw_rate = hk.view_pitch_rate = 0.0f;
+}
 
+// This tick's stick, mouse and helpers into the view's angles, and the timers that go by them (how long the camera
+// has been left alone, how long he has moved, the glide's look down).
+void mods_cam_take_input() {
     const ViewStep next = view_after_input();
     hk.view_yaw_rate = next.yaw_rate;
     hk.view_pitch_rate = next.pitch_rate;
@@ -1697,6 +1669,48 @@ void mods_cam_before_update(gaddr cam) {
         hk.glide_below_for = 0.0f;
         hk.glide_stopped = false;
     }
+}
+
+void mods_cam_before_update(gaddr cam) {
+    // The game's camera has its own place back (the mod's view was shown last frame, even if it
+    // was let go or refused since).
+    if (hk.games_eye_dirty) {
+        hk.games_eye_dirty = false;
+        const gaddr eye = level_at(g_disc->game_camera) + OMNI_GAME_CAMERA_EYE;
+        for (std::uint32_t i = 0; i < 3; ++i) {
+            poke<float>(eye + 4 * i, hk.games_eye[i]);
+        }
+    }
+    const gaddr vars = peek<std::uint32_t>(cam + OMNI_CAMERA_VARS);
+    if (shot_just_over()) {  // the game's follow camera is back only since his update looked (hk's views)
+        hk.camera_view = passive_camera_active();
+        hk.blocks_view = modes_can_work();
+    }
+    const bool on = in_passive_camera() && playing() && valid(vars);
+    hk.follow_cam = cam;
+    hk.follow_cam_frame = hk.frame;
+    if (!on) {
+        if (hk.mods_cam_on) {
+            hk.mods_cam_release = g_cam->blend_out;
+            hk.handed_back = false;
+        }
+        hk.mods_cam_on = false;
+        return;
+    }
+    if (!hk.mods_cam_on && !hk.distance_saved) {
+        hk.saved_distance = peek<float>(vars + OMNI_CAMERA_DISTANCE);
+        game::peek3(vars + OMNI_CAMERA_ORBIT, hk.saved_orbit);
+        hk.distance_saved = true;
+    }
+    if (!hk.mods_cam_on) {
+        mods_cam_begin(cam);
+    }
+    hk.mods_cam_on = true;
+    hk.mods_cam_release = 0;
+    hk.ours_seen = true;  // (away_watch)
+    hk.ours_frame = hk.frame;
+
+    mods_cam_take_input();
 
     hk.turn_flags = peek<int32_t>(vars + OMNI_CAMERA_TURN_FLAGS);
     poke<int32_t>(vars + OMNI_CAMERA_TURN_FLAGS, hk.turn_flags | 3);
@@ -1716,7 +1730,7 @@ void restore_game_distance() {
     }
     const gaddr vars = peek<std::uint32_t>(hk.follow_cam + OMNI_CAMERA_VARS);
     if (valid(vars) && std::isfinite(hk.saved_distance)) {
-        poke<float>(vars + 0x15C, hk.saved_distance);
+        poke<float>(vars + OMNI_CAMERA_DISTANCE, hk.saved_distance);
     }
 }
 
@@ -1781,15 +1795,15 @@ bool write_games_record(const openrac_camera& v) {
                          v.forward[2] * left[0] - v.forward[0] * left[2],
                          v.forward[0] * left[1] - v.forward[1] * left[0]};
     float off[3];
-    const float height = peek<float>(vars + 0x160);
+    const float height = peek<float>(vars + OMNI_CAMERA_HEIGHT);
     for (std::uint32_t i = 0; i < 3; ++i) {
         poke<float>(cam + 4 * i, v.forward[i]);
-        poke<float>(cam + 0x10 + 4 * i, left[i]);
-        poke<float>(cam + 0x20 + 4 * i, up[i]);
-        poke<float>(cam + 0x30 + 4 * i, v.eye[i]);
-        poke<float>(cam + 0x40 + 4 * i, v.forward[i]);
+        poke<float>(cam + OMNI_VIEW_LEFT + 4 * i, left[i]);
+        poke<float>(cam + OMNI_VIEW_UP + 4 * i, up[i]);
+        poke<float>(cam + OMNI_CAMERA_EYE + 4 * i, v.eye[i]);
+        poke<float>(cam + OMNI_CAMERA_LOOK + 4 * i, v.forward[i]);
         hk.games_eye[i] = v.eye[i];  // (the eye given back before the camera's next update)
-        off[i] = v.eye[i] - peek<float>(vars + 0xA0 + 4 * i) - (i == 2 && std::isfinite(height) ? height : 0.0f);
+        off[i] = v.eye[i] - peek<float>(vars + OMNI_CAMERA_PIVOT + 4 * i) - (i == 2 && std::isfinite(height) ? height : 0.0f);
     }
     // Its own orbit's shape, turned to the view's way (behind it).
     const float sx = hk.saved_orbit[0], sy = hk.saved_orbit[1], sz = hk.saved_orbit[2];
@@ -1811,18 +1825,18 @@ bool write_games_record(const openrac_camera& v) {
     }
     gl = std::sqrt(gl);
     for (std::uint32_t i = 0; i < 3; ++i) {
-        poke<float>(vars + 0x140 + 4 * i, off[i]);
+        poke<float>(vars + OMNI_CAMERA_OFFSET + 4 * i, off[i]);
         if (ol > 1e-3f && gl > 1e-3f) {
             poke<float>(vars + OMNI_CAMERA_ORBIT + 4 * i, off[i] / ol * gl);
         }
     }
-    poke<float>(vars + 0x150, 0.0f);
-    poke<float>(vars + 0x154, 0.0f);
-    poke<float>(vars + 0x158, 0.0f);
+    poke<float>(vars + OMNI_CAMERA_TURN_SPEED, 0.0f);
+    poke<float>(vars + OMNI_CAMERA_TILT_SPEED, 0.0f);
+    poke<float>(vars + OMNI_CAMERA_LENGTH_SPEED, 0.0f);
     // Its length as the offset's, so its length spring has nothing to do (follow_camera_orbit: the
     // goal length is +0x15C less +0x200).
     if (ol > 1e-3f) {
-        poke<float>(vars + 0x15C, ol + peek<float>(vars + 0x200));
+        poke<float>(vars + OMNI_CAMERA_DISTANCE, ol + peek<float>(vars + OMNI_CAMERA_DISTANCE_LESS));
     }
     return true;
 }
@@ -1842,12 +1856,12 @@ void end_probe() {
     char note[200];
     std::snprintf(note, sizeof note,
                   " | end rec %.2f mat %.2f yaw %.2f geye %+.2f %+.2f %+.2f reye %+.2f %+.2f %+.2f",
-                  std::atan2(peek<float>(hk.follow_cam + 4), peek<float>(hk.follow_cam)) * 57.29578f,
-                  std::atan2(peek<float>(mat + 4), peek<float>(mat)) * 57.29578f,
-                  peek<float>(level_at(g_disc->camera_yaw)) * 57.29578f,
+                  std::atan2(peek<float>(hk.follow_cam + 4), peek<float>(hk.follow_cam)) * OMNI_DEG_PER_RAD,
+                  std::atan2(peek<float>(mat + 4), peek<float>(mat)) * OMNI_DEG_PER_RAD,
+                  peek<float>(level_at(g_disc->camera_yaw)) * OMNI_DEG_PER_RAD,
                   peek<float>(g + OMNI_GAME_CAMERA_EYE) - hx, peek<float>(g + OMNI_GAME_CAMERA_EYE + 4) - hy,
                   peek<float>(g + OMNI_GAME_CAMERA_EYE + 8) - hz,
-                  peek<float>(hk.follow_cam + 0x30) - hx, peek<float>(hk.follow_cam + 0x34) - hy, peek<float>(hk.follow_cam + 0x38) - hz);
+                  peek<float>(hk.follow_cam + OMNI_CAMERA_EYE) - hx, peek<float>(hk.follow_cam + OMNI_CAMERA_EYE + 4) - hy, peek<float>(hk.follow_cam + OMNI_CAMERA_EYE + 8) - hz);
     hk.end_note = note;
 }
 
@@ -1858,8 +1872,8 @@ void write_games_way(const openrac_camera& v) {
     const gaddr rows = level_at(g_disc->cam_matrix);
     for (std::uint32_t i = 0; i < 3; ++i) {
         poke<float>(rows + 4 * i, v.forward[i]);
-        poke<float>(rows + 0x10 + 4 * i, v.left[i]);
-        poke<float>(rows + 0x20 + 4 * i, v.up[i]);
+        poke<float>(rows + OMNI_VIEW_LEFT + 4 * i, v.left[i]);
+        poke<float>(rows + OMNI_VIEW_UP + 4 * i, v.up[i]);
     }
 }
 
@@ -1906,7 +1920,7 @@ void copy_check() {
         dot += peek<float>(g + OMNI_GAME_CAMERA_ROWS + 4 * i) * hk.copy_fwd[i];
     }
     const float away = std::sqrt(std::fmin(a, b));
-    const float round = std::acos(std::fmax(-1.0f, std::fmin(1.0f, dot))) * 57.29578f;
+    const float round = std::acos(std::fmax(-1.0f, std::fmin(1.0f, dot))) * OMNI_DEG_PER_RAD;
     const bool bad = !(away <= kCheckFar) || !(round <= kCheckRound);
     if (bad != hk.copy_bad || !hk.copy_checked) {
         char text[200];
@@ -1987,11 +2001,11 @@ void replaced_camera_tick() {
 
 // Why the mod's camera is off, for the handover log below ("": nothing here says so).
 std::string camera_off_reason() {
-    const bool hero = g_mod->loaded_level() >= 0 && peek<std::uint32_t>(hero_at(OMNI_HERO_MOBY)) != 0;
+    const bool hero = game::hero_in_level();
     if (!hero) {
         return "no hero";
     }
-    if (peek<int32_t>(level_at(g_disc->cinematic_mode)) != 0) {
+    if (game::in_scene()) {
         return "cutscene";
     }
     if (peek<std::uint8_t>(hero_at(OMNI_HERO_VEHICLE_MODE)) != 0) {
@@ -2036,8 +2050,7 @@ void handover_log_tick() {
     if (hk.handover_cooldown > 0) {
         --hk.handover_cooldown;
     }
-    const gaddr cam = peek<std::uint32_t>(level_at(g_disc->follow_cam));
-    const int kind = valid(cam) ? peek<int16_t>(cam + OMNI_CAMERA_KIND) : -1;
+    const int kind = game_camera_kind();
     const bool on = hk.mods_cam_on;
     std::string why = on ? std::string() : camera_off_reason();
     char line[300];
@@ -2072,7 +2085,7 @@ void camera_out_of_play() {
     if ((hk.mods_view_shown || hk.mods_cam_on) && !playing()) {
         if (opt.trace) {
             trace_event("camera: out of play, the mod's view let go at the pad poll (the game's mode "
-                        + std::to_string(g_mod->loaded_level() >= 0 ? peek<int32_t>(level_at(g_disc->cinematic_mode)) : -1) + ")");
+                        + std::to_string(g_mod->loaded_level() >= 0 ? game::scene_mode() : -1) + ")");
         }
         hk.mods_cam_on = false;
         mods_cam_let_go();
@@ -2108,7 +2121,7 @@ void hand_back_once(const float gf[3], float hx, float hy) {
     }
     if (!hk.mods_cam_on && !hk.handed_back) {
         hk.handed_back = true;
-        const float d = std::remainder(hk.view_yaw - std::atan2(gf[1], gf[0]), 6.2831853f);
+        const float d = std::remainder(hk.view_yaw - std::atan2(gf[1], gf[0]), OMNI_TURN);
         const gaddr vars = peek<std::uint32_t>(hk.follow_cam + OMNI_CAMERA_VARS);
         if (valid(vars)) {
             const float c = std::cos(d), sn = std::sin(d);
@@ -2170,6 +2183,63 @@ float swing_rope_cap(float distance) {
 // Right after the Active Camera (Vanilla)'s update, in the same tick (1.18.5: was after the tick, so the
 // picture got the view a frame after Ratchet moved, which shook): the passive camera's view, or easing
 // between it and the game's camera.
+// How much of the mod's view is shown: easing in when it comes on, out after it goes.
+// (In smooth steps every tick: 1.18.3's release moved in whole twelfths, every 2 or 3 ticks.)
+float shown_share_step() {
+    if (hk.mods_cam_on) {
+        hk.blend_ticks = std::min(g_cam->blend_in, hk.blend_ticks + 1);
+        hk.blend_w = std::fmax(hk.blend_w, smoothstep01(static_cast<float>(hk.blend_ticks) / g_cam->blend_in));
+    } else {
+        hk.mods_cam_release = std::max(0, hk.mods_cam_release - 1);
+        hk.blend_ticks = 0;  // a new strafe starts from where the view is
+        hk.blend_w = std::fmin(hk.blend_w, smoothstep01(static_cast<float>(hk.mods_cam_release) / g_cam->blend_out));
+    }
+    return hk.blend_w;
+}
+
+// The view `w` of the way from the game's camera (its forward row `gf`, its place `ge`) to the mod's (its angles,
+// its place `le`): the yaw and pitch eased as angles, so the rows stay exactly at right angles (camera_set
+// refused blended vectors, code -1).
+openrac_camera view_between(const float gf[3], const float ge[3], const float le[3], float w) {
+    const double g_yaw = std::atan2(gf[1], gf[0]);
+    const double g_pitch = pitch_of(gf[2]);
+    const double yaw = g_yaw + std::remainder(static_cast<double>(hk.view_yaw) - g_yaw, 6.283185307179586) * w;
+    const double pitch = g_pitch + (static_cast<double>(hk.view_pitch) - g_pitch) * w;
+    const double cy = std::cos(yaw), sy = std::sin(yaw), cpv = std::cos(pitch), spv = std::sin(pitch);
+    openrac_camera out{};
+    out.size = sizeof out;
+    for (std::uint32_t i = 0; i < 3; ++i) {
+        out.eye[i] = ge[i] + (le[i] - ge[i]) * w;
+    }
+    out.forward[0] = static_cast<float>(cy * cpv);
+    out.forward[1] = static_cast<float>(sy * cpv);
+    out.forward[2] = static_cast<float>(spv);
+    out.left[0] = static_cast<float>(-sy);
+    out.left[1] = static_cast<float>(cy);
+    out.left[2] = 0.0f;
+    out.up[0] = static_cast<float>(-spv * cy);
+    out.up[1] = static_cast<float>(-spv * sy);
+    out.up[2] = static_cast<float>(cpv);
+    return out;
+}
+
+// The trace's note of this tick's view (camera_trace adds it to the tick's line).
+void mods_cam_note(float w, float hx, float hy, float hz, const float ge[3], int code) {
+    char note[240];
+    std::snprintf(note, sizeof note,
+                  " ls %s w %.2f rel %d aim %.1f/%.1f rate %.3f/%.3f eyez %+.2f vz %+.3f wall %.2f game %.1f %.1f %.1f%s",
+                  hk.mods_cam_on ? "held" : "out", w, hk.mods_cam_release, hk.view_yaw * OMNI_DEG_PER_RAD, hk.view_pitch * OMNI_DEG_PER_RAD,
+                  hk.view_yaw_rate, hk.view_pitch_rate, hk.look_z - hz, hk.look_vz, hk.wall_distance, ge[0] - hx, ge[1] - hy,
+                  ge[2] - hz, hk.mods_view_shown ? "" : (" REFUSED " + std::to_string(code)).c_str());
+    hk.camera_note = note;
+    if (opt.follow_on || opt.settle) {  // the helpers: the settle's level, the follow's turn (degrees a second)
+        char help[96];
+        std::snprintf(help, sizeof help, " help idle %.1f settle %.2f follow %.0f", hk.cam_idle, hk.settle_help,
+                      hk.follow_rate * OMNI_DEG_PER_RAD);
+        hk.camera_note += help;
+    }
+}
+
 void mods_cam_view() {
     turn_flags_back();
     if (!playing()) {
@@ -2185,7 +2255,7 @@ void mods_cam_view() {
     float gf[3], ge[3];
     for (std::uint32_t i = 0; i < 3; ++i) {
         gf[i] = peek<float>(hk.follow_cam + 4 * i);
-        ge[i] = peek<float>(hk.follow_cam + 0x30 + 4 * i);
+        ge[i] = peek<float>(hk.follow_cam + OMNI_CAMERA_EYE + 4 * i);
         hk.games_eye[i] = ge[i];
     }
     const float glen = std::sqrt(gf[0] * gf[0] + gf[1] * gf[1] + gf[2] * gf[2]);
@@ -2227,39 +2297,9 @@ void mods_cam_view() {
     // offset given to it turned it round him a little on each letting go (owner, 1.2.331).
     const float centred[3] = {hx - f[0] * hk.wall_distance, hy - f[1] * hk.wall_distance, hk.look_z - f[2] * hk.wall_distance};
 
-    // How much of it is shown: easing in on the strafe, out after it.
-    // (In smooth steps every tick: 1.18.3's release moved in whole twelfths, every 2 or 3 ticks.)
-    if (hk.mods_cam_on) {
-        hk.blend_ticks = std::min(g_cam->blend_in, hk.blend_ticks + 1);
-        hk.blend_w = std::fmax(hk.blend_w, smoothstep01(static_cast<float>(hk.blend_ticks) / g_cam->blend_in));
-    } else {
-        hk.mods_cam_release = std::max(0, hk.mods_cam_release - 1);
-        hk.blend_ticks = 0;  // a new strafe starts from where the view is
-        hk.blend_w = std::fmin(hk.blend_w, smoothstep01(static_cast<float>(hk.mods_cam_release) / g_cam->blend_out));
-    }
-    const float w = hk.blend_w;
+    const float w = shown_share_step();
 
-    // The view's way: the game camera's yaw and pitch eased to the aim's (as angles, so the rows
-    // stay exactly at right angles: camera_set refused blended vectors, code -1).
-    const double g_yaw = std::atan2(gf[1], gf[0]);
-    const double g_pitch = pitch_of(gf[2]);
-    const double yaw = g_yaw + std::remainder(static_cast<double>(hk.view_yaw) - g_yaw, 6.283185307179586) * w;
-    const double pitch = g_pitch + (static_cast<double>(hk.view_pitch) - g_pitch) * w;
-    const double cy = std::cos(yaw), sy = std::sin(yaw), cpv = std::cos(pitch), spv = std::sin(pitch);
-    openrac_camera out{};
-    out.size = sizeof out;
-    for (std::uint32_t i = 0; i < 3; ++i) {
-        out.eye[i] = ge[i] + (le[i] - ge[i]) * w;
-    }
-    out.forward[0] = static_cast<float>(cy * cpv);
-    out.forward[1] = static_cast<float>(sy * cpv);
-    out.forward[2] = static_cast<float>(spv);
-    out.left[0] = static_cast<float>(-sy);
-    out.left[1] = static_cast<float>(cy);
-    out.left[2] = 0.0f;
-    out.up[0] = static_cast<float>(-spv * cy);
-    out.up[1] = static_cast<float>(-spv * sy);
-    out.up[2] = static_cast<float>(cpv);
+    openrac_camera out = view_between(gf, ge, le, w);
     const bool was = hk.mods_view_shown;
     // The table's own call, for its answer: a refused camera_set leaves the last one held, so the
     // view stood still while he ran on; it is let go at once instead, the game's camera shown.
@@ -2286,19 +2326,7 @@ void mods_cam_view() {
         g_mod->camera_release();
     }
     hk.games_eye_dirty = hk.games_eye_dirty || hk.mods_view_shown;
-    char note[240];
-    std::snprintf(note, sizeof note,
-                  " ls %s w %.2f rel %d aim %.1f/%.1f rate %.3f/%.3f eyez %+.2f vz %+.3f wall %.2f game %.1f %.1f %.1f%s",
-                  hk.mods_cam_on ? "held" : "out", w, hk.mods_cam_release, hk.view_yaw * 57.29578f, hk.view_pitch * 57.29578f,
-                  hk.view_yaw_rate, hk.view_pitch_rate, hk.look_z - hz, hk.look_vz, hk.wall_distance, ge[0] - hx, ge[1] - hy,
-                  ge[2] - hz, hk.mods_view_shown ? "" : (" REFUSED " + std::to_string(code)).c_str());
-    hk.camera_note = note;
-    if (opt.follow_on || opt.settle) {  // the helpers: the settle's level, the follow's turn (degrees a second)
-        char help[96];
-        std::snprintf(help, sizeof help, " help idle %.1f settle %.2f follow %.0f", hk.cam_idle, hk.settle_help,
-                      hk.follow_rate * 57.29578f);
-        hk.camera_note += help;
-    }
+    mods_cam_note(w, hx, hy, hz, ge, code);
     hk.mods_view = out;
     if (hk.mods_view_shown) {
         handover_check_in(out);
@@ -2326,111 +2354,108 @@ void mods_cam_hero() {
 // Each camera update, with the trace on: the view shown (the mod's, or the Active Camera (Vanilla)'s record)
 // for the tick lines, and a jolt (its eye or its turn changing speed suddenly) writes the two
 // seconds around it, as a mark does.
-void camera_trace(gaddr cam) {
-    if (!opt.trace || !playing()) {
-        hk.cam_note.clear();
-        hk.cw_have = false;
-        return;
-    }
-    float eye[3], fwd[3];
-    for (std::uint32_t i = 0; i < 3; ++i) {
-        eye[i] = hk.mods_view_shown ? hk.mods_view.eye[i] : peek<float>(cam + 0x30 + 4 * i);
-        fwd[i] = hk.mods_view_shown ? hk.mods_view.forward[i] : peek<float>(cam + 4 * i);
-    }
-    const float yaw = std::atan2(fwd[1], fwd[0]);
-    const float pitch = pitch_of(fwd[2]);
-    const float hx = peek<float>(hero_at(OMNI_HERO_POS)), hy = peek<float>(hero_at(OMNI_HERO_POS + 4));
-    const float hz = peek<float>(hero_at(OMNI_HERO_POS + 8));
-    const float rx = eye[0] - hx, ry = eye[1] - hy, rz = eye[2] - hz;
-    // The Active Camera (Vanilla)'s own settings while it is shown (its distance setting +0x15C, the level's
-    // default +0x188, its height +0x160 over the point it trails; 1.2.318, for comparing it with the
-    // passive camera's): a line each time they change, with where its eye is then.
-    if (!hk.mods_view_shown) {
-        const gaddr vars = peek<std::uint32_t>(cam + OMNI_CAMERA_VARS);
-        if (valid(vars)) {
-            const float s[3] = {peek<float>(vars + 0x15C), peek<float>(vars + 0x188), peek<float>(vars + 0x160)};
-            bool changed = false;
+// What the camera's trace measures each tick: the view's angles, his feet, and the eye from his feet.
+struct TracedView {
+    float yaw, pitch, hx, hy, hz, rx, ry, rz;
+};
+
+// The Active Camera (Vanilla)'s own settings while it is shown (its distance setting +0x15C, the level's
+// default +0x188, its height +0x160 over the point it trails; 1.2.318, for comparing it with the
+// passive camera's): a line each time they change, with where its eye is then.
+void trace_active_settings(gaddr cam, const TracedView& seen) {
+    const auto [yaw, pitch, hx, hy, hz, rx, ry, rz] = seen;
+    const gaddr vars = peek<std::uint32_t>(cam + OMNI_CAMERA_VARS);
+    if (valid(vars)) {
+        const float s[3] = {peek<float>(vars + OMNI_CAMERA_DISTANCE), peek<float>(vars + OMNI_CAMERA_DISTANCE_DEFAULT), peek<float>(vars + OMNI_CAMERA_HEIGHT)};
+        bool changed = false;
+        for (int i = 0; i < 3; ++i) {
+            changed = changed || !(std::fabs(s[i] - hk.active_cam_logged[i]) < 0.01f);
+        }
+        if (changed) {
             for (int i = 0; i < 3; ++i) {
-                changed = changed || !(std::fabs(s[i] - hk.active_cam_logged[i]) < 0.01f);
+                hk.active_cam_logged[i] = s[i];
             }
-            if (changed) {
-                for (int i = 0; i < 3; ++i) {
-                    hk.active_cam_logged[i] = s[i];
-                }
-                char line[220];
-                std::snprintf(line, sizeof line,
-                              "Active Camera (Vanilla): distance setting %.2f (the level's default %.2f), height %.2f; its eye "
-                              "now %.2f away across and %+.2f up from his feet, looking %.0f degrees %s",
-                              s[0], s[1], s[2], std::sqrt(rx * rx + ry * ry), rz, std::fabs(pitch) * 57.29578f,
-                              pitch < 0.0f ? "down" : "up");
-                trace_event(line);
-            }
+            char line[220];
+            std::snprintf(line, sizeof line,
+                          "Active Camera (Vanilla): distance setting %.2f (the level's default %.2f), height %.2f; its eye "
+                          "now %.2f away across and %+.2f up from his feet, looking %.0f degrees %s",
+                          s[0], s[1], s[2], std::sqrt(rx * rx + ry * ry), rz, std::fabs(pitch) * OMNI_DEG_PER_RAD,
+                          pitch < 0.0f ? "down" : "up");
+            trace_event(line);
         }
-        // How the Active Camera (Vanilla) follows him while he runs at full push in any way, the camera stick
-        // untouched (1.2.321; 1.2.323, owner: every way, forward, back, sideways, diagonals, circles):
-        // from the start of a run, a line every 10 ticks (5 a second on PAL) over the 10 ticks before it:
-        //   stick: the way pushed from the camera's view (0 forward, +90 left, 180 back) and its name;
-        //   his way: the way he runs, from the camera's view, and how fast he turns (degrees a second,
-        //     the circle's radius) and how fast the camera turns;
-        //   eye and pivot (the point it trails, vars +0xA0): measured along his running way (behind
-        //     him), across it (to his left) and up from his feet; the eye's distance across and pitch;
-        //   its distance setting and height.
-        const float vx = peek<float>(hero_at(OMNI_HERO_VELOCITY)), vy = peek<float>(hero_at(OMNI_HERO_VELOCITY + 4));
-        const float v = std::sqrt(vx * vx + vy * vy);
-        const float cx = peek<float>(pad_at(OMNI_PAD_ANALOG)), cy = peek<float>(pad_at(OMNI_PAD_ANALOG + 4));
-        const bool full_run = peek<int32_t>(hero_at(OMNI_HERO_STATE)) == G1_STATE_RUN
-                              && peek<float>(hero_at(OMNI_HERO_STICK)) >= 0.95f && v > 1e-4f
-                              && std::fabs(cx) < 0.1f && std::fabs(cy) < 0.1f;
-        hk.run_cam_ticks = full_run ? hk.run_cam_ticks + 1 : 0;
-        const float way = full_run ? std::atan2(vy, vx) : 0.0f;
-        constexpr int kEvery = 10;
-        if (hk.run_cam_ticks >= 1 && (hk.run_cam_ticks - 1) % kEvery == 0) {
-            const float ft = read_tick().ft;
-            if (hk.run_cam_ticks > 1) {
-                const float secs = kEvery * ft;
-                const float dx = hx - hk.run_base[0], dy = hy - hk.run_base[1];
-                const float speed = std::sqrt(dx * dx + dy * dy) / secs;
-                const float turn = std::remainder(way - hk.run_base[2], 6.2831853f) / secs;
-                const float cam_turn = std::remainder(yaw - hk.run_base[3], 6.2831853f) / secs;
-                const float ux = vx / v, uy = vy / v;
-                // The stick: forward is y below 0 (the pad's up), left is x below 0.
-                const float sx = peek<float>(pad_at(OMNI_PAD_MOVE_STICK)), sy = peek<float>(pad_at(OMNI_PAD_MOVE_STICK + 4));
-                const float stick_deg = std::atan2(-sx, -sy) * 57.29578f;
-                static const char* const kNames[8] = {"forward", "forward-left", "left", "back-left",
-                                                      "back", "back-right", "right", "forward-right"};
-                const int sector = static_cast<int>(std::floor((stick_deg + 22.5f + 360.0f) / 45.0f)) % 8;
-                const gaddr vars = peek<std::uint32_t>(cam + OMNI_CAMERA_VARS);
-                float px = 0.0f, py = 0.0f, pz = 0.0f;
-                if (valid(vars)) {
-                    px = peek<float>(vars + 0xA0) - hx;
-                    py = peek<float>(vars + 0xA4) - hy;
-                    pz = peek<float>(vars + 0xA8) - hz;
-                }
-                char line[520];
-                std::snprintf(line, sizeof line,
-                              "Active Camera (Vanilla) running: %.1f s, stick %s (%+.0f from the view); he runs %+.0f from the "
-                              "view at %.2f a second, turning %+.0f degrees a second (circle radius %.1f), the camera "
-                              "turning %+.0f; eye %.2f behind him, %+.2f to his left, %+.2f up (%.2f away across, "
-                              "looking %.0f degrees %s); pivot %.2f behind, %+.2f left, %+.2f up; distance setting "
-                              "%.2f, height %.2f",
-                              static_cast<double>(hk.run_cam_ticks) * ft, kNames[sector], stick_deg,
-                              std::remainder(way - yaw, 6.2831853f) * 57.29578f, speed, turn * 57.29578f,
-                              std::fabs(turn) > 1e-3f ? speed / std::fabs(turn) : 0.0f, cam_turn * 57.29578f,
-                              -(rx * ux + ry * uy), -rx * uy + ry * ux, rz, std::sqrt(rx * rx + ry * ry),
-                              std::fabs(pitch) * 57.29578f, pitch < 0.0f ? "down" : "up",
-                              -(px * ux + py * uy), -px * uy + py * ux, pz,
-                              valid(vars) ? peek<float>(vars + 0x15C) : -1.0f,
-                              valid(vars) ? peek<float>(vars + 0x160) : -1.0f);
-                trace_event(line);
-            }
-            hk.run_base[0] = hx;
-            hk.run_base[1] = hy;
-            hk.run_base[2] = way;
-            hk.run_base[3] = yaw;
-        }
-    } else {
-        hk.run_cam_ticks = 0;
     }
+}
+
+// How the Active Camera (Vanilla) follows him while he runs at full push in any way, the camera stick
+// untouched (1.2.321; 1.2.323, owner: every way, forward, back, sideways, diagonals, circles):
+// from the start of a run, a line every 10 ticks (5 a second on PAL) over the 10 ticks before it:
+//   stick: the way pushed from the camera's view (0 forward, +90 left, 180 back) and its name;
+//   his way: the way he runs, from the camera's view, and how fast he turns (degrees a second,
+//     the circle's radius) and how fast the camera turns;
+//   eye and pivot (the point it trails, vars +0xA0): measured along his running way (behind
+//     him), across it (to his left) and up from his feet; the eye's distance across and pitch;
+//   its distance setting and height.
+void trace_active_running(gaddr cam, const TracedView& seen) {
+    const auto [yaw, pitch, hx, hy, hz, rx, ry, rz] = seen;
+    const float vx = peek<float>(hero_at(OMNI_HERO_VELOCITY)), vy = peek<float>(hero_at(OMNI_HERO_VELOCITY + 4));
+    const float v = std::sqrt(vx * vx + vy * vy);
+    const float cx = peek<float>(pad_at(OMNI_PAD_ANALOG)), cy = peek<float>(pad_at(OMNI_PAD_ANALOG + 4));
+    const bool full_run = peek<int32_t>(hero_at(OMNI_HERO_STATE)) == G1_STATE_RUN
+                          && peek<float>(hero_at(OMNI_HERO_STICK)) >= 0.95f && v > 1e-4f
+                          && std::fabs(cx) < 0.1f && std::fabs(cy) < 0.1f;
+    hk.run_cam_ticks = full_run ? hk.run_cam_ticks + 1 : 0;
+    const float way = full_run ? std::atan2(vy, vx) : 0.0f;
+    constexpr int kEvery = 10;
+    if (hk.run_cam_ticks >= 1 && (hk.run_cam_ticks - 1) % kEvery == 0) {
+        const float ft = read_tick().ft;
+        if (hk.run_cam_ticks > 1) {
+            const float secs = kEvery * ft;
+            const float dx = hx - hk.run_base[0], dy = hy - hk.run_base[1];
+            const float speed = std::sqrt(dx * dx + dy * dy) / secs;
+            const float turn = std::remainder(way - hk.run_base[2], OMNI_TURN) / secs;
+            const float cam_turn = std::remainder(yaw - hk.run_base[3], OMNI_TURN) / secs;
+            const float ux = vx / v, uy = vy / v;
+            // The stick: forward is y below 0 (the pad's up), left is x below 0.
+            const float sx = peek<float>(pad_at(OMNI_PAD_MOVE_STICK)), sy = peek<float>(pad_at(OMNI_PAD_MOVE_STICK + 4));
+            const float stick_deg = std::atan2(-sx, -sy) * OMNI_DEG_PER_RAD;
+            static const char* const kNames[8] = {"forward", "forward-left", "left", "back-left",
+                                                  "back", "back-right", "right", "forward-right"};
+            const int sector = static_cast<int>(std::floor((stick_deg + 22.5f + 360.0f) / 45.0f)) % 8;
+            const gaddr vars = peek<std::uint32_t>(cam + OMNI_CAMERA_VARS);
+            float px = 0.0f, py = 0.0f, pz = 0.0f;
+            if (valid(vars)) {
+                px = peek<float>(vars + OMNI_CAMERA_PIVOT) - hx;
+                py = peek<float>(vars + OMNI_CAMERA_PIVOT + 4) - hy;
+                pz = peek<float>(vars + OMNI_CAMERA_PIVOT + 8) - hz;
+            }
+            char line[520];
+            std::snprintf(line, sizeof line,
+                          "Active Camera (Vanilla) running: %.1f s, stick %s (%+.0f from the view); he runs %+.0f from the "
+                          "view at %.2f a second, turning %+.0f degrees a second (circle radius %.1f), the camera "
+                          "turning %+.0f; eye %.2f behind him, %+.2f to his left, %+.2f up (%.2f away across, "
+                          "looking %.0f degrees %s); pivot %.2f behind, %+.2f left, %+.2f up; distance setting "
+                          "%.2f, height %.2f",
+                          static_cast<double>(hk.run_cam_ticks) * ft, kNames[sector], stick_deg,
+                          std::remainder(way - yaw, OMNI_TURN) * OMNI_DEG_PER_RAD, speed, turn * OMNI_DEG_PER_RAD,
+                          std::fabs(turn) > 1e-3f ? speed / std::fabs(turn) : 0.0f, cam_turn * OMNI_DEG_PER_RAD,
+                          -(rx * ux + ry * uy), -rx * uy + ry * ux, rz, std::sqrt(rx * rx + ry * ry),
+                          std::fabs(pitch) * OMNI_DEG_PER_RAD, pitch < 0.0f ? "down" : "up",
+                          -(px * ux + py * uy), -px * uy + py * ux, pz,
+                          valid(vars) ? peek<float>(vars + OMNI_CAMERA_DISTANCE) : -1.0f,
+                          valid(vars) ? peek<float>(vars + OMNI_CAMERA_HEIGHT) : -1.0f);
+            trace_event(line);
+        }
+        hk.run_base[0] = hx;
+        hk.run_base[1] = hy;
+        hk.run_base[2] = way;
+        hk.run_base[3] = yaw;
+    }
+}
+
+// The trace's camera note for this tick, and its two alarms: a jolt (the eye's speed or the turn changing
+// suddenly) and the camera far from him. `eye` is the view's place.
+void trace_note_and_alarms(gaddr cam, const float eye[3], const TracedView& seen) {
+    const auto [yaw, pitch, hx, hy, hz, rx, ry, rz] = seen;
     float vel[3] = {0, 0, 0}, acc = 0.0f, yaw_v = 0.0f, pitch_v = 0.0f, turn_acc = 0.0f;
     if (hk.cw_have) {
         for (int i = 0; i < 3; ++i) {
@@ -2439,14 +2464,14 @@ void camera_trace(gaddr cam) {
             acc += a * a;
         }
         acc = std::sqrt(acc);
-        yaw_v = std::remainder(yaw - hk.cw_yaw, 6.2831853f);
+        yaw_v = std::remainder(yaw - hk.cw_yaw, OMNI_TURN);
         pitch_v = pitch - hk.cw_pitch;
         turn_acc = std::fmax(std::fabs(yaw_v - hk.cw_yaw_v), std::fabs(pitch_v - hk.cw_pitch_v));
     }
     char note[200];
     std::snprintf(note, sizeof note,
                   " | cam %s yaw %.1f pitch %.1f eye %+.2f %+.2f %+.2f d %.2f turn %+.4f acc %.3f tacc %.4f rs %+.2f %+.2f",
-                  hk.mods_view_shown ? "mod" : "game", yaw * 57.29578f, pitch * 57.29578f, rx, ry, rz,
+                  hk.mods_view_shown ? "mod" : "game", yaw * OMNI_DEG_PER_RAD, pitch * OMNI_DEG_PER_RAD, rx, ry, rz,
                   std::sqrt(rx * rx + ry * ry), yaw_v, acc, turn_acc, peek<float>(pad_at(OMNI_PAD_ANALOG)),
                   peek<float>(pad_at(OMNI_PAD_ANALOG + 4)));
     hk.cam_note = std::string(note) + (hk.camera_note.empty() ? "" : " |" + hk.camera_note);
@@ -2477,7 +2502,7 @@ void camera_trace(gaddr cam) {
                       "======== CAMERA FAR ======== %.1f units from him, %s camera, strafe %s, distance setting %.2f "
                       "(default %.2f)",
                       dist, hk.mods_view_shown ? "the mod's" : "the game's", hk.strafe_held ? "held" : "up",
-                      valid(vars) ? peek<float>(vars + 0x15C) : -1.0f, valid(vars) ? peek<float>(vars + 0x188) : -1.0f);
+                      valid(vars) ? peek<float>(vars + OMNI_CAMERA_DISTANCE) : -1.0f, valid(vars) ? peek<float>(vars + OMNI_CAMERA_DISTANCE_DEFAULT) : -1.0f);
         trace_event(line);
         trace_dump("camera far");
         hk.far_cooldown = 300;
@@ -2493,6 +2518,35 @@ void camera_trace(gaddr cam) {
     hk.cw_have = true;
 }
 
+void camera_trace(gaddr cam) {
+    if (!opt.trace || !playing()) {
+        hk.cam_note.clear();
+        hk.cw_have = false;
+        return;
+    }
+    float eye[3], fwd[3];
+    for (std::uint32_t i = 0; i < 3; ++i) {
+        eye[i] = hk.mods_view_shown ? hk.mods_view.eye[i] : peek<float>(cam + OMNI_CAMERA_EYE + 4 * i);
+        fwd[i] = hk.mods_view_shown ? hk.mods_view.forward[i] : peek<float>(cam + 4 * i);
+    }
+    const float yaw = std::atan2(fwd[1], fwd[0]);
+    const float pitch = pitch_of(fwd[2]);
+    const float hx = peek<float>(hero_at(OMNI_HERO_POS)), hy = peek<float>(hero_at(OMNI_HERO_POS + 4));
+    const float hz = peek<float>(hero_at(OMNI_HERO_POS + 8));
+    const float rx = eye[0] - hx, ry = eye[1] - hy, rz = eye[2] - hz;
+    const TracedView seen{yaw, pitch, hx, hy, hz, rx, ry, rz};
+    if (!hk.mods_view_shown) {
+        trace_active_settings(cam, seen);
+        trace_active_running(cam, seen);
+    } else {
+        hk.run_cam_ticks = 0;
+    }
+    trace_note_and_alarms(cam, eye, seen);
+}
+
+// Hooks rac1.camera.follow.apply_overrides. It undoes the last update's camera steers, asks for
+// rac1's strafe camera (its state 0x81's) while strafing, then sets the turn speed for the rest of
+// the camera's update.
 template <class Original>
 void follow_camera_hook(Original original, gaddr cam) {
     hk.follow_ran = true;  // (the camera handover log)
@@ -2528,9 +2582,9 @@ void follow_camera_hook(Original original, gaddr cam) {
     if (!hk.mods_cam_on && hk.mods_cam_release > 0) {
         const gaddr vars = peek<std::uint32_t>(cam + OMNI_CAMERA_VARS);
         if (valid(vars)) {
-            poke<int16_t>(vars + 0x12, 0);
-            poke<int16_t>(vars + 0x14, 0);
-            poke<int16_t>(vars + 0x16, 0);
+            poke<int16_t>(vars + OMNI_CAMERA_RECENTRE_TIMERS, 0);
+            poke<int16_t>(vars + OMNI_CAMERA_RECENTRE_TIMERS + 2, 0);
+            poke<int16_t>(vars + OMNI_CAMERA_RECENTRE_TIMERS + 4, 0);
         }
     }
     camera_trace(cam);

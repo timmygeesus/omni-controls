@@ -39,12 +39,6 @@ static inline int omni_pad_pressure_slot(uint32_t mask) {
     }
 }
 
-/* The game's button bits `mask` (OMNI_PAD_*, 16 bits) as the raw pad report's first 16 bits: its low byte (L2 to
- * Square) is the report's second byte, its high byte (Select to Left) the first. */
-static inline unsigned omni_pad_raw_bits(uint32_t mask) {
-    return ((mask & 0xFFu) << 8) | ((mask >> 8) & 0xFFu);
-}
-
 /* Whether a button is down in the raw pad report's first two bytes (`word`; 0 = pressed). */
 static inline int omni_pad_raw_held(unsigned word, uint32_t mask) {
     const int bit = omni_pad_raw_bit(mask);

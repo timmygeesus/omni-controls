@@ -173,56 +173,6 @@ enum {
     OMNI_PAD_LATCHED = 0x348,
 };
 
-/* ======== The menus (rac1-decomp structs/menu.h; the menu system is addresses.h menu_system) ======== */
-enum {
-    OMNI_MENU_PAGE = 0x04,            /* in the menu system: the page shown (0 while one changes) */
-    OMNI_PAGE_FOCUS = 0x40,           /* in a page: the widget with the focus */
-    OMNI_PAGE_PENDING = 0x80,         /* in a page: the widget asked to take the focus, which it does after this
-                                         tick's widget updates (update_menu_system), 0 none */
-    OMNI_PAGE_WIDGETS = 0x44,         /* in a page: its widgets, OMNI_PAGE_WIDGET_COUNT pointers, 0 for none */
-    OMNI_PAGE_WIDGET_COUNT = 14,
-    OMNI_PAGE_SIZE = 0x88,           /* a whole page (MenuPage) */
-    OMNI_WIDGET_SIZE = 0x48,         /* a widget as far as the mod reads it (a list's fields end at +0x44) */
-    OMNI_WIDGET_UPDATE = 0x00,        /* in a widget: its update function (a game address) */
-    OMNI_WIDGET_DRAW = 0x04,          /* its draw function */
-    OMNI_WIDGET_MOBY = 0x14,          /* in a widget: its menu moby (the menu sounds play on it; +0x78 its panel) */
-    OMNI_WIDGET_RECT = 0x18,          /* s32 x4: x, y, width, height on the game's 2D screen (512 x 416) */
-    OMNI_GRID_FLAGS = 0x30,           /* in an item grid widget (MenuItemGridData, draw_menu_item_grid): G1_GRID_* */
-    OMNI_GRID_MARGINS = 0x34,         /* f32 x2: left and top margin, in its panel's units */
-    OMNI_GRID_SELECTED = 0x3C,        /* s32: the highlighted cell, row * cols + column */
-    OMNI_GRID_ROWS = 0x40,
-    OMNI_GRID_COLS = 0x44,
-    OMNI_PANEL_SIZE = 0x40,           /* in a menu moby's panel (moby +0x78, PanelMobyPvars): f32 width, height */
-};
-/* A menu text list (update_menu_entry_actions; its widget data from +0x30). */
-enum {
-    OMNI_LIST_FLAGS = 0x30,           /* s32: G1_LIST_* */
-    OMNI_LIST_ITEMS = 0x34,           /* its rows: OMNI_LIST_ITEM_SIZE bytes each, a text of 0 ends them */
-    OMNI_LIST_SELECTED = 0x40,        /* s32: the highlighted row */
-    OMNI_LIST_ITEM_SIZE = 12,
-    OMNI_LIST_ITEM_TEXT = 0x0,        /* s16 */
-    OMNI_LIST_ITEM_ACTION = 0x2,      /* s16: what Cross does, 0 nothing (drawn grey unless the list has no highlight) */
-    OMNI_LIST_ITEM_SUBTEXT = 0x8,     /* s16: a second line under it, 0 none */
-    OMNI_LIST_ITEM_FADE = 0xA,        /* s16: how long it is lit (the list's update counts it up while it is the
-                                         focused list's highlighted row, else down); its colour fades with it */
-};
-/* A list of things on or off (update_menu_option_list, DrawCheatsMenu) or of settings (update_menu_choice_list,
-   draw_menu_choice_list): the same layout, rows of different sizes. */
-enum {
-    OMNI_SETTINGS_ITEMS = 0x34,       /* its rows; a text (s32 +0) of 0 ends them */
-    OMNI_SETTINGS_SELECTED = 0x38,    /* s32: the highlighted row (drawn in the selected colour; no fade) */
-    OMNI_TOGGLE_ITEM_SIZE = 0x14,     /* MenuOption: text, flag, on text, off text, flags */
-    OMNI_SETTING_ITEM_SIZE = 0x18,    /* MenuChoice: text, value, four value texts */
-    OMNI_SETTINGS_MOST_ROWS = 32,
-};
-#define G1_LIST_NO_HIGHLIGHT 0x2      /* every row in the plain colour (render_localized_ui_entry_list, draw_menu_text_list) */
-#define G1_LIST_LARGE_FONT 0x4
-#define G1_LIST_SMALL_FONT 0x8        /* wins over the large font */
-#define G1_LIST_FIXED_ROWS 0x10       /* rows as high as the font, not spread over the panel */
-#define G1_GRID_FIXED_ROWS 0x2        /* an item grid's rows a fixed step apart (draw_menu_item_grid) */
-#define G1_GRID_NO_FRAME 0x20         /* an item grid never shows its equipped item's picture (frame + 1); PAL's weapons
-                                         (0x1CF1D8) and hand gadgets (0x1CEE00) grids have it */
-
 /* Button bits in those copies. */
 enum {
     OMNI_PAD_L2 = 0x0001,
@@ -308,6 +258,8 @@ enum {
      * snapshot of the old pose (one of 16 slots; +0x50 is then the slot). At the blend's end +0x52 = +0x53.
      * So OMNI_MOBY_SEQ is the sequence blended from, OMNI_MOBY_PREV_SEQ the newest one. */
     OMNI_MOBY_ANIM_RATE = 0x5C,       /* f32: +0x54's step a tick (1 / blend ticks while blending) */
+    OMNI_MOBY_POSE_LAYERS = 0x60,     /* ptr: the port's pose layers, a list (skeleton.h rendered_joints) */
+    OMNI_MOBY_JOINT_MODIFIERS = 0x64, /* ptr: the port's joint modifiers, a list */
     OMNI_MOBY_SEQ_CUES = 0x7E,        /* u8: the sequence blended from's OMNI_SEQ_TRIGGER_COUNT (0 for a snapshot) */
     OMNI_CLASS_JOINTS = 0x08,         /* u8 */
     OMNI_CLASS_SOUND_COUNT = 0x0D,    /* u8: its sound table's entries (Moby_PlaySound 0x22ED80 refuses more) */
@@ -322,6 +274,7 @@ enum {
     OMNI_SEQ_FRAMES = 0x1C,
     OMNI_SEQ_WALK = 3,                /* Ratchet's walk and run sequences */
     OMNI_SEQ_RUN = 4,
+    OMNI_SEQ_BLENDING = 0xFF,         /* moby +0x52 while a new sequence (+0x53) blends in from the pose before */
     OMNI_SEQ_STANDING_GLOVE_THROW = 0x2C,
 };
 
@@ -379,6 +332,39 @@ enum {
                                          hand-off (a cut, a reset behind him) */
     OMNI_GAME_CAMERA_PITCH = 0x154,
     OMNI_GAME_CAMERA_YAW = 0x158,
+    /* A camera's record (the follow camera's moby; the one OMNI_GAME_CAMERA_ACTIVE points at): its view's rows,
+       forward +0x00, left, up, then its place. A view's rows elsewhere (gCamera.matrix) are laid out the same. */
+    OMNI_VIEW_LEFT = 0x10,            /* f32 x3: a view's second row */
+    OMNI_VIEW_UP = 0x20,              /* f32 x3: its third */
+    OMNI_CAMERA_EYE = 0x30,           /* f32 x3: the record's place */
+    OMNI_CAMERA_LOOK = 0x40,          /* f32 x3: the way it looks, written with the rows */
+    /* The follow camera's variables (OMNI_CAMERA_VARS; KNOWLEDGE.md section 6): its place is the pivot, plus up x
+       the height, plus the offset; the offset springs to the orbit. */
+    OMNI_CAMERA_RECENTRE_TIMERS = 0x12,   /* s16 x3: its recentre timers */
+    OMNI_CAMERA_RECENTRE_TIMERS_END = 0x16, /* the last of the three */
+    OMNI_CAMERA_PIVOT = 0xA0,         /* f32 x3: the trailing pivot, springing toward its target */
+    OMNI_CAMERA_OFFSET = 0x140,       /* f32 x3: from the raised pivot to the camera's place */
+    OMNI_CAMERA_TURN_SPEED = 0x150,   /* f32: the offset's turn spring's speed... */
+    OMNI_CAMERA_TILT_SPEED = 0x154,   /* ...its tilt spring's... */
+    OMNI_CAMERA_LENGTH_SPEED = 0x158, /* ...and its length spring's */
+    OMNI_CAMERA_DISTANCE = 0x15C,     /* f32: the orbit's distance (the game changes it only by follow_camera_set_distance) */
+    OMNI_CAMERA_HEIGHT = 0x160,       /* f32: how far over the pivot it looks from */
+    OMNI_CAMERA_DISTANCE_DEFAULT = 0x188, /* f32: the distance's default */
+    OMNI_CAMERA_DISTANCE_LESS = 0x200,    /* f32: taken off the distance for the offset's goal length (follow_camera_orbit) */
+    /* The follow camera's input tunables (addresses.h cam_input): the stiffness first. */
+    OMNI_CAM_INPUT_DAMPING = 0x04,
+    OMNI_CAM_INPUT_PITCH_TRACK = 0x10,
+    OMNI_CAM_INPUT_PITCH_RETURN = 0x14,
+    OMNI_CAM_INPUT_PITCH_ANGLE = 0x18,
+    OMNI_CAM_SLIDE_SPRING = 0x04,     /* ...and its slide's (cam_slide): the threshold first */
+    /* The Swingshot's variables. */
+    OMNI_SWINGSHOT_HOOK = 0x14,       /* ptr: its hook's moby */
+    /* An effect quad as FX_DrawWorldQuad is handed it (docs-archive/EFFECT-QUADS.md), and its matrix. */
+    OMNI_QUAD_COLOURS = 0x40,         /* u32 x4: its corners' colour words */
+    OMNI_QUAD_ALPHA = 0x88,           /* u32 x2: its ALPHA register, low word then high */
+    OMNI_QUAD_SIZE = 0x90,
+    OMNI_MATRIX_PLACE = 0x30,         /* f32 x3: a 4x4 matrix's fourth row */
+    OMNI_MATRIX_SIZE = 0x40,
 
     OMNI_POSE_RECORD = 0xB0,          /* each pose record's size */
     OMNI_POSE_TARGET_YAW = 0x68,

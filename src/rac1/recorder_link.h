@@ -17,7 +17,7 @@
 // The recorder's controller file is XInput's (pad 0): buttons, triggers 0-255, sticks
 // -32768..32767 with up and right +. It is pressed into the pad report as OpenRAC's controller
 // would (move/pad.h's report: bytes 0-1 the buttons, 0 = pressed; 2-5 the sticks, right then left;
-// 6-17 the pressures). The sticks are shaped as OpenRAC shapes a real one (stick_bytes, measured in
+// 6-17 the pressures). The sticks are shaped as OpenRAC shapes a real one (stick_shape::openrac_bytes, measured in
 // 1.2.367: 1.2.365-366 sent them straight, so a half push fell in the game's dead zone).
 #ifndef OMNI_RAC1_RECORDER_LINK_H
 #define OMNI_RAC1_RECORDER_LINK_H
@@ -38,9 +38,6 @@ bool logging();
 
 // One tick's fields (game.cpp's, comma separated); the time and the pad report's bytes are added.
 void write(const std::string& fields);
-
-// Whether a controller replay plays now.
-bool replaying();
 
 }  // namespace omni_controls::rac1::recorder_link
 

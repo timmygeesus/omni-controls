@@ -63,9 +63,7 @@ const char* name(Lob lob) {
 Lob land_point(const float from[3], openrac::gaddr target, float height, float reach, int ignore, projectile::Skip skip,
                float (&out)[3]) {
     if (target != 0) {
-        for (std::uint32_t i = 0; i < 3; ++i) {
-            out[i] = game::peek<float>(target + OMNI_MOBY_POS + 4u * i);
-        }
+        game::peek3(target + OMNI_MOBY_POS, out);
         out[2] += height;
         return Lob::kEnemy;
     }
@@ -74,9 +72,7 @@ Lob land_point(const float from[3], openrac::gaddr target, float height, float r
         return lock_cam::crosshair_aim_point(from, reach, out) ? Lob::kPoint : Lob::kStraight;
     }
     float ahead[3];
-    for (std::uint32_t i = 0; i < 3; ++i) {
-        ahead[i] = game::peek<float>(game::hero_at(OMNI_HERO_FORWARD + 4u * i));
-    }
+    game::peek3(game::hero_at(OMNI_HERO_FORWARD), ahead);
     const float len = length(ahead);
     if (!(len > 1e-4f)) {
         return Lob::kStraight;

@@ -9,8 +9,8 @@
 // game.cpp calls the functions below from the hook points it shares (the pad, Ratchet's update and
 // his velocity); extras takes the others (his whole update, his state changes and his movement)
 // itself.
-#ifndef G1_UYA_MOVEMENT_EXTRAS_H
-#define G1_UYA_MOVEMENT_EXTRAS_H
+#ifndef OMNI_RAC1_EXTRAS_H
+#define OMNI_RAC1_EXTRAS_H
 
 #include <cstdint>
 #include <string>
@@ -45,9 +45,6 @@ struct Config {
 // Called again whenever a setting changes while playing (connect.h): its hooks were all taken at the start, each
 // asking its part; a second call takes the new settings without resetting what is under way.
 bool load(openrac::Mod& mod, const Config& config);
-
-// Whether any part is on (after load).
-bool any();
 
 // The first pad's poll (rac1.pad.process_report): before the game's, everything changed goes
 // back; after it (and after the strafe's own changes), the player's Stance and crouch buttons are read.
@@ -92,4 +89,4 @@ void anim_after();
 
 }  // namespace omni_controls::rac1::extras
 
-#endif  // G1_UYA_MOVEMENT_EXTRAS_H
+#endif  // OMNI_RAC1_EXTRAS_H

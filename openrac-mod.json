@@ -2,12 +2,12 @@
   "format": 2,
   "id": "omni-controls",
   "name": "Omni Controls",
-  "version": "1.2.622",
+  "version": "1.2.632",
   "author": "Omni Controls",
   "description": "Controls between vanilla Ratchet & Clank and the modern games: UYA's movement, jumps, wrench and camera, strafing, the Modern camera and aim camera, crosshairs, a second fire button, quick wrench throws, Ready (a half crouch you can move in, with its throw, pack jumps and sprint), and the modified Blaster, Devastator, R.Y.N.O., Bomb Glove and Suck Cannon. Each one can be set on its own.",
   "license": "GPL-3.0-or-later",
   "api": "1.12",
-  "multiplayer": "input",
+  "multiplayer": "gameplay",
   "games": {
     "rac1": [
       "pal",
@@ -153,7 +153,7 @@
       "min": 0,
       "max": 100,
       "section": "Omni Controls Settings",
-      "description": "Hold Ready while running to sprint, this much faster: 100 a fifth faster, 50 a tenth. 0 off: no sprint. Needs Crouch on Pack jump or Ready. Default: 50."
+      "description": "Hold Ready while running to sprint, this much faster: 100 a fifth faster, 50 a tenth. 0: no faster than his run, still leaning forward (Ready pose). Needs Crouch on Pack jump or Ready. Default: 50."
     },
     {
       "key": "strafing",
@@ -191,6 +191,7 @@
     },
     {
       "key": "camera_mode",
+      "multiplayer": "own",
       "name": "Camera type",
       "type": "choice",
       "default": "modern",
@@ -225,6 +226,7 @@
     },
     {
       "key": "camera_side",
+      "multiplayer": "own",
       "name": "Aim view",
       "type": "choice",
       "default": "left_right",
@@ -243,6 +245,7 @@
     },
     {
       "key": "aim_distance",
+      "multiplayer": "own",
       "name": "Aim distance",
       "type": "choice",
       "default": "normal",
@@ -265,6 +268,7 @@
     },
     {
       "key": "camera_speed",
+      "multiplayer": "own",
       "name": "Controller camera speed (%)",
       "type": "int",
       "default": 100,
@@ -275,6 +279,7 @@
     },
     {
       "key": "aim_speed",
+      "multiplayer": "own",
       "name": "Controller aim speed (%)",
       "type": "int",
       "default": 100,
@@ -285,6 +290,7 @@
     },
     {
       "key": "aim_mouse_sensitivity",
+      "multiplayer": "own",
       "name": "Mouse aim speed (%)",
       "type": "int",
       "default": 100,
@@ -339,7 +345,7 @@
       "type": "bool",
       "default": true,
       "section": "Omni Controls Settings",
-      "description": "Fired enemies fly straight where you aim and burst on impact, hurting what's around. In the aim camera it homes only on the enemy under the crosshair and pulls in enemies above and below. Off: as vanilla."
+      "description": "Fired enemies fly straight where you aim and burst on impact, hurting what's around. In the aim camera it homes only on the enemy under the crosshair and pulls in enemies above and below. PAL disc only: on the NTSC-U disc the cannon stays vanilla. Off: as vanilla."
     },
     {
       "key": "lock_camera",
@@ -351,6 +357,7 @@
     },
     {
       "key": "fallback_crosshair",
+      "multiplayer": "own",
       "name": "Fallback crosshair",
       "type": "choice",
       "default": "suck_cannon",
@@ -389,6 +396,7 @@
     },
     {
       "key": "crosshair_grow",
+      "multiplayer": "own",
       "name": "Crosshair animation",
       "type": "bool",
       "default": true,
@@ -397,6 +405,7 @@
     },
     {
       "key": "crosshair_enemy_colour",
+      "multiplayer": "own",
       "name": "Red crosshair on enemies",
       "type": "bool",
       "default": true,
@@ -405,6 +414,7 @@
     },
     {
       "key": "crosshair_opacity",
+      "multiplayer": "own",
       "name": "Crosshair opacity (%)",
       "type": "int",
       "default": 75,
@@ -433,6 +443,7 @@
     },
     {
       "key": "reticle_opacity",
+      "multiplayer": "own",
       "name": "Reticle opacity (%)",
       "type": "int",
       "default": 75,
@@ -471,11 +482,21 @@
     },
     {
       "key": "lock_on_cone",
+      "multiplayer": "own",
       "name": "Show lock-on",
       "type": "bool",
       "default": false,
       "section": "Debug",
       "description": "Draws the lock-on cone round the crosshair and a ring round each enemy in reach. An enemy is picked when its ring touches the cone. Looks only."
+    },
+    {
+      "key": "trace",
+      "multiplayer": "own",
+      "name": "Trace",
+      "type": "bool",
+      "default": false,
+      "section": "Debug",
+      "description": "For bug reports: writes what the mod does to the game's log (state, weapon and level changes). Press ] the moment something looks wrong: it writes MARK with a snapshot and the two seconds either side, easy to find. Off unless you are reporting a bug: it makes the log large."
     }
   ],
   "homepage": "https://github.com/timmygeesus/omni-controls"

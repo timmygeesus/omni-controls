@@ -15,7 +15,7 @@ namespace {
 using namespace game;
 
 bool s_on = false;
-constexpr std::uint16_t kThrowSound = 0x1A;
+constexpr std::uint16_t kThrowSound = G1_SOUND_GLOVE_THROW;
 // Moby_PlaySound rejects indices outside the class's byte-sized sound count.
 constexpr std::uint16_t kSilentSound = 0xFFFF;
 constexpr int kSequence = OMNI_SEQ_STANDING_GLOVE_THROW;
@@ -34,8 +34,6 @@ void load(bool on) {
     s_on = on;
     s_muted_count = 0;
 }
-
-bool on() { return s_on; }
 
 bool applies() {
     return s_on && state() == G1_STATE_STANDING_GLOVE_THROW;

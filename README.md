@@ -1,8 +1,9 @@
 # Omni Controls
 
 An OpenRAC mod for Ratchet & Clank (PS2, PAL and NTSC-U) that brings the first game's controls closer to
-the later games, while keeping it the first game at heart. Every feature has its own setting: keep what
-you like, turn off the rest. With everything off, the game plays as vanilla.
+the later games, while keeping it the first game at heart. Almost every feature has its own setting: keep
+what you like, turn off the rest. A few small things have no setting and always apply: see
+[What stays on](#what-stays-on).
 
 Made for a controller; keyboard and mouse work too, with their own key bindings.
 
@@ -60,10 +61,39 @@ Change any setting in the OpenRAC launcher, or in game in the Omni Controls tab 
 changes apply at once.
 
 The Debug section's **Show lock-on** draws the lock-on cone and a ring round each enemy in reach, to help set
-the lock-on cones.
+the lock-on cones. **Trace** (off by default) writes what the mod does to OpenRAC's log, for bug reports; it
+makes the log large, so leave it off otherwise.
 
 Tip: turn off OpenRAC's **Responsive controls** option, or the camera overshoots slightly when a strafing
 turn stops.
+
+## What stays on
+
+With every setting off, the game is close to vanilla but not the same. These have no setting:
+
+- **Controller camera speed** always sets how fast the stick turns the camera; the game's own camera speed
+  option is not used. Crosshair and reticle opacity are sliders too: 100 is vanilla.
+- **Shoot**, the second fire button.
+- On keyboard and mouse, the mod's own key bindings (`bindings.txt` in the mod's data folder; OpenRAC's log
+  says where).
+- On a controller, the movement stick answers after a small dead zone, so a gentle push walks slowly.
+- Firing the Swingshot at a grapple point doesn't stop Ratchet: he moves as usual until the rope pulls.
+- Outside the aim camera the Bomb Glove throws straight ahead, with no auto-aim at a nearby enemy.
+- Target reticles are drawn right on their enemies.
+- Three vanilla fixes: the camera's sideways sweep in hyper-strikes, the glove throw sound playing twice, and
+  the out-of-ammo click repeating.
+
+## PAL and NTSC-U
+
+Everything works on the PAL disc. On the NTSC-U disc a few parts are not there yet: the **Modified Suck
+Cannon** stays vanilla, a Devastator missile can still hit an enemy in its way, and gold weapons use the
+normal reach.
+
+## Multiplayer
+
+Omni Controls changes movement, targeting and weapons, so everyone in a party needs the same version and the
+same settings. The camera's and the crosshairs' own settings (camera type and speeds, aim view, opacity) are
+each player's.
 
 ## Installing
 
@@ -73,7 +103,8 @@ recommended: the mod has no touch buttons of its own yet).
 
 ## Feedback
 
-Open an issue with bugs or ideas. OpenRAC's log helps with bug reports.
+Open an issue with bugs or ideas. OpenRAC's log helps with bug reports: turn on **Trace** first, and press `]`
+the moment something looks wrong.
 
 ## License
 

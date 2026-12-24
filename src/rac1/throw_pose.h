@@ -4,7 +4,8 @@
 // and applies them): which joints are the upper body, how the swing's time moves on, how much it
 // shows (fading in and out), and blending two joint turns. Quaternions are in the game's own form
 // (x, y, z negated from glTF's), as its keys store them and moby_set_joint_poses takes them.
-#pragma once
+#ifndef OMNI_RAC1_THROW_POSE_H
+#define OMNI_RAC1_THROW_POSE_H
 
 #include <cmath>
 #include <cstddef>
@@ -257,3 +258,5 @@ inline float weight(const Play& p, float end, int in_ticks, float out_frames) {
 }
 
 }  // namespace throw_pose
+
+#endif  // OMNI_RAC1_THROW_POSE_H

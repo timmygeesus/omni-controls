@@ -30,7 +30,7 @@ find_package(OpenRACMod 1.0 REQUIRED)
 include(CTest)
 
 # One build for everyone (1.2.528): the launcher shows the manifest's settings (the player's); every other setting is
-# in developer-settings.json, at the player's Style's value, and only the Omni Controls Developer program changes it,
+# in developer-settings.json, at its one value there, and only the Omni Controls Developer program changes it,
 # live, until it closes (developer_link.cpp). (1.2.500-1.2.527 had a release build, -DOMNI_RELEASE=ON:
 # removed-features/release_build/.)
 set(omni_manifest openrac-mod.json)
@@ -52,7 +52,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 # The mod: its sources and the manifest packaged beside it.
 openrac_add_mod(uya_movement MANIFEST ${omni_manifest}
                 SOURCES src/mod.cpp src/rac1/game.cpp src/rac1/extras.cpp src/rac1/enhanced_moves.cpp
-                        src/rac1/throw_swing.cpp src/rac1/lock_cam.cpp src/rac1/crosshair.cpp
+                        src/rac1/throw_swing.cpp src/rac1/sprint_clip.cpp src/rac1/lock_cam.cpp src/rac1/crosshair.cpp
                         src/rac1/debug_view.cpp src/rac1/demo_idle.cpp src/rac1/suck_cannon.cpp src/rac1/projectile.cpp src/rac1/lob.cpp src/rac1/bomb_glove.cpp src/rac1/gloves.cpp src/rac1/suck_cone.cpp src/rac1/tags.cpp src/rac1/game_access.cpp src/rac1/r2_shoot.cpp src/rac1/fix_hyperstrike_turn.cpp src/rac1/fix_glove_throw_sound.cpp src/rac1/fix_glove_empty_sound.cpp src/rac1/gold_switch.cpp src/rac1/swingshot.cpp src/rac1/grapple_quiet.cpp src/rac1/key_bindings.cpp src/rac1/camera_tuning.cpp src/rac1/recorder_link.cpp src/rac1/stick_response.cpp src/rac1/mouse_aim.cpp src/rac1/strafe_input.cpp src/rac1/wrench_throw.cpp src/rac1/strafe_throw.cpp src/rac1/stance_throw.cpp src/rac1/ryno.cpp src/rac1/keeps_target.cpp src/rac1/menu_sound.cpp src/rac1/overlay.cpp src/rac1/pack_picture.cpp src/rac1/world_markers.cpp src/rac1/settings_menu.cpp src/rac1/connect.cpp src/rac1/developer_link.cpp)
 # Includes are relative to src/.
 target_include_directories(uya_movement PRIVATE src "${omni_generated_dir}")

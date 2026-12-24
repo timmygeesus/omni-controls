@@ -10,7 +10,7 @@
 // one gives exactly the answer its owner's own function gives at that moment. A tag no one provides
 // (its feature not loaded) is never on.
 //
-// A new tag: a line in Tag and in k_tag_names (tags.cpp), provided by the one feature that owns it.
+// A new tag: a line in Tag, provided by the one feature that owns it.
 //
 // The three blocks (owner, 1.2.306, 1.2.309): how Ratchet moves, which camera is on and how he aims
 // are separate questions, so a feature asks the one it needs. Movement: StrafingMode (and, tick by
@@ -38,7 +38,7 @@ enum class Tag {
     Strafing,       // this tick moves and turns as the strafe (not where the game moves him) (game.cpp)
     Backpedalling,  // strafing with the stick in his back half (game.cpp)
     Sprinting,      // the Stance sprint's speed is on (game.cpp sprinting)
-    SprintMoves,    // the sprint's body movement shows (sprinting, not strafing) (game.cpp)
+    SprintMoves,    // the sprint's body movement shows (running with Stance held, not strafing) (game.cpp)
     StanceMoves,        // the Stance action moves him: held, not backpedalling (extras.cpp stance_moves)
     InQuickSelect,  // the Quick Select ring is up (extras.cpp quick_select_busy)
     // Debug
@@ -54,8 +54,6 @@ void reset();
 void provide(Tag tag, Provider provider);
 // Whether the tag is on now (false if no one provides it).
 bool has(Tag tag);
-// Its name, for the trace.
-const char* name(Tag tag);
 
 }  // namespace omni_controls::rac1::tags
 

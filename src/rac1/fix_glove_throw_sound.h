@@ -12,7 +12,6 @@ namespace omni_controls::rac1::fix_glove_throw_sound {
 
 // At load: on or off (the setting, read in game.cpp's read_options).
 void load(bool on);
-bool on();
 
 // Whether this tick's animation advance is the fix's (on, and the standing glove throw state).
 bool applies();

@@ -36,7 +36,4 @@ static int expect_summary(const char* suite) {
     return expect_failures;
 }
 
-/* Slack for values worked out by hand to about seven digits. */
-#define HAND_SLACK 1e-6
-
 #endif /* OMNI_EXPECT_H */

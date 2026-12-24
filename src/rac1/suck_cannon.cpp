@@ -21,8 +21,9 @@
 //   too slow (sparks, debris, its deletion: the game's). One that hits nothing (a pit) is removed
 //   quietly once G1_SUCK_SHOT_FALL_MOST below Ratchet or after G1_SUCK_SHOT_LIFE_MOST;
 // - with "Suck Cannon blast" (suck_cannon_blast), where it ends the mod's blast hits what is around it, as
-//   the game's explosions do (G1Blast): the normal cannon's the game's gold blast, the gold one's twice
-//   that; the game's own gold blast (the burst, next tick) is taken back (on_moby_hit), so it doesn't add up.
+//   the game's explosions do (G1Blast): the normal cannon's as big as its shot's hit ball, the gold one's the
+//   game's own gold blast (weapons.h G1_SUCK_BLAST_*); the game's own gold blast (the burst, next tick) is taken
+//   back (on_moby_hit), so it doesn't add up.
 // The game finds a flight record through a getter of the enemy's class, which the mod can't call
 // (planet code). The mod finds it once, when the cannon fires: the place among the enemy's variables
 // (or a pointer among them) whose mode goes from held to fired, with a life written.
@@ -48,25 +49,23 @@
 
 namespace omni_controls::rac1::suck_cannon {
 
+using game::hero_at;
+using game::peek;
+using game::poke;
+
 namespace {
 
 namespace hp = ::openrac::rac1;
 
-openrac::Mod* s_mod = nullptr;
 bool s_trace = false;
-openrac::gaddr s_hero = 0;
-openrac::gaddr s_updates = 0;      // the update list's first moby (level data, L00 address)
-openrac::gaddr s_gold = 0;         // the gold flags, a byte an item (0: not known)
-openrac::gaddr s_frame_scale = 0;  // g_frame_scale
 bool s_on = false;                  // setting modified_suck_cannon (its hook taken whatever it is, connect.h)
 bool s_blast = false;               // setting suck_cannon_blast
-bool s_blast_at_start = false;      // ...as the start had it (its hit watch is start-only)
 bool s_face_camera = false;         // setting suck_cannon_face_camera
 ShotSettings s_shot;                // settings suck_cannon_arc, suck_cannon_speed, suck_cannon_range_burst
 bool s_arc_line = false;            // Debug setting arc_lines
 float s_shot_speed = 0.0f;          // the last shot's speed, units a tick at frame scale 1 (0: none fired yet)
 bool s_infinite = false;            // Debug setting suck_infinite_ammo
-bool s_infinite_on = false;         // ...switched on (the F9 key switches it)
+bool s_infinite_on = false;         // ...switched on (the End key switches it)
 bool s_pull_aim = false;            // setting suck_cannon_pull_aim
 bool s_pulled_at = false;           // ...the pull's pitch was given this tick
 float s_pull_pitch = 0.0f;          // ...and what it was
@@ -105,7 +104,7 @@ struct Flying {
     float turn[3][3] = {};      // its turn (rows forward, side, up; each of length 1): read at the fire, or the camera's way
     float row_len[3] = {};      // its rows' lengths (its size), kept when the turn is written
     float own_body[3] = {};     // its body's middle from its place in its own rows (the spin turns it with it)
-    float axis[3] = {};         // what it rolls round: its own left (suck_cannon_spin_speed)
+    float axis[3] = {};         // what it turns round, fixed at the fire (spin_axis, suck_cannon_spin_way)
     float roll = 0.0f;          // how far it has turned round it
     projectile::Shot shot;
     int ticks = 0;
@@ -149,10 +148,7 @@ bool skip(int slot) {
     return false;
 }
 
-bool deleted(openrac::gaddr o) {
-    const std::uint8_t state = s_mod->memory().read<std::uint8_t>(o + OMNI_MOBY_STATE);
-    return state == G1_MOBY_STATE_DELETED || state == G1_MOBY_STATE_DELETING;
-}
+using game::deleted;
 
 // Small vector sums (3 floats each).
 float dot(const float* a, const float* b) {
@@ -170,21 +166,20 @@ void cross(const float* a, const float* b, float* out) {
 }
 
 float frame_scale() {
-    const float fs = s_frame_scale != 0 ? s_mod->memory().read<float>(s_mod->relocate(s_frame_scale)) : 0.0f;
+    const float fs = game::disc().frame_scale != 0 ? game::game_float(game::disc().frame_scale) : 0.0f;
     return fs > 0.5f && fs < 2.0f ? fs : 1.0f;
 }
 
 // The Suck Cannon is gold now (the game's own flag; not known = not gold).
 bool gold() {
-    return s_gold != 0 && s_mod->memory().read<std::uint8_t>(s_gold + G1_ITEM_SUCK_CANNON) != 0;
+    return game::disc().weapon_gold != 0 && peek<std::uint8_t>(game::disc().weapon_gold + G1_ITEM_SUCK_CANNON) != 0;
 }
 
 // The enemy the Suck Cannon fires: the first one in his slots, as the game takes it.
 openrac::gaddr first_held() {
-    auto m = s_mod->memory();
     const int slots = gold() ? G1_SUCK_CANNON_SLOTS_GOLD : G1_SUCK_CANNON_SLOTS;
     for (int i = 0; i < slots; ++i) {
-        const openrac::gaddr o = m.read<std::uint32_t>(s_hero + OMNI_HERO_CARRIED + 4u * static_cast<std::uint32_t>(i));
+        const openrac::gaddr o = peek<std::uint32_t>(hero_at(OMNI_HERO_CARRIED) + 4u * static_cast<std::uint32_t>(i));
         if (o != 0) {
             return game::valid(o) ? o : 0;
         }
@@ -193,9 +188,8 @@ openrac::gaddr first_held() {
 }
 
 bool still_held(openrac::gaddr o) {
-    auto m = s_mod->memory();
     for (int i = 0; i < G1_SUCK_CANNON_SLOTS_GOLD; ++i) {
-        if (m.read<std::uint32_t>(s_hero + OMNI_HERO_CARRIED + 4u * static_cast<std::uint32_t>(i)) == o) {
+        if (peek<std::uint32_t>(hero_at(OMNI_HERO_CARRIED) + 4u * static_cast<std::uint32_t>(i)) == o) {
             return true;
         }
     }
@@ -214,14 +208,13 @@ bool record_address(openrac::gaddr a) {
 
 // The places that could be the enemy's flight record in mode mode.
 int candidates(openrac::gaddr moby, std::int16_t mode, openrac::gaddr* out) {
-    auto m = s_mod->memory();
-    const openrac::gaddr vars = m.read<std::uint32_t>(moby + OMNI_MOBY_DATA);
+    const openrac::gaddr vars = peek<std::uint32_t>(moby + OMNI_MOBY_DATA);
     if (!game::valid(vars)) {
         return 0;
     }
     int n = 0;
     auto consider = [&](openrac::gaddr a) {
-        if (n < kCandidatesMax && record_address(a) && m.read<std::int16_t>(a + OMNI_FLIGHT_MODE) == mode) {
+        if (n < kCandidatesMax && record_address(a) && peek<std::int16_t>(a + OMNI_FLIGHT_MODE) == mode) {
             out[n++] = a;
         }
     };
@@ -229,18 +222,17 @@ int candidates(openrac::gaddr moby, std::int16_t mode, openrac::gaddr* out) {
         consider(a);
     }
     for (std::uint32_t off = 0; off < kPointerSpan; off += 4u) {
-        consider(m.read<std::uint32_t>(vars + off));
+        consider(peek<std::uint32_t>(vars + off));
     }
     return n;
 }
 
 // Of the places held before the shot, the one the launch made a fired record (0: none, or not one).
 openrac::gaddr fired_record(const openrac::gaddr* held, int n) {
-    auto m = s_mod->memory();
     openrac::gaddr found = 0;
     for (int i = 0; i < n; ++i) {
-        const std::int32_t life = m.read<std::int32_t>(held[i] + OMNI_FLIGHT_LIFE);
-        if (m.read<std::int16_t>(held[i] + OMNI_FLIGHT_MODE) == G1_FLIGHT_FIRED && life > 0 && life <= G1_FLIGHT_LIFE_MAX) {
+        const std::int32_t life = peek<std::int32_t>(held[i] + OMNI_FLIGHT_LIFE);
+        if (peek<std::int16_t>(held[i] + OMNI_FLIGHT_MODE) == G1_FLIGHT_FIRED && life > 0 && life <= G1_FLIGHT_LIFE_MAX) {
             if (found != 0 && found != held[i]) {
                 return 0;
             }
@@ -252,10 +244,9 @@ openrac::gaddr fired_record(const openrac::gaddr* held, int n) {
 
 // Gives a fired enemy its class's full size (the flight stops growing it there).
 void full_size(openrac::gaddr o) {
-    auto m = s_mod->memory();
-    const openrac::gaddr cls = m.read<std::uint32_t>(o + OMNI_MOBY_CLASS);
+    const openrac::gaddr cls = peek<std::uint32_t>(o + OMNI_MOBY_CLASS);
     if (game::valid(cls)) {
-        m.write<float>(o + OMNI_MOBY_SCALE, m.read<float>(cls + OMNI_CLASS_SCALE));
+        poke<float>(o + OMNI_MOBY_SCALE, peek<float>(cls + OMNI_CLASS_SCALE));
     }
 }
 
@@ -274,14 +265,13 @@ constexpr int kTraceBodyTick = 25;  // the trace names the offset once, after th
 constexpr float kBodyFar = 4.0f;  // a body's middle further than this from its place: not its drawing
 
 void measure_body(Flying& f) {
-    auto m = s_mod->memory();
     float lo[3] = {0, 0, 0};
     float hi[3] = {0, 0, 0};
     float sum[3] = {0, 0, 0};  // the trace's
     int n = 0;
     for (int j = 0; j < kJointsMax; ++j) {
         float p[3];
-        if (!s_mod->moby_joint_position(f.slot, j, p)) {
+        if (!game::mod().moby_joint_position(f.slot, j, p)) {
             break;
         }
         for (int i = 0; i < 3; ++i) {
@@ -302,7 +292,7 @@ void measure_body(Flying& f) {
     float off[3];
     float off2 = 0.0f;
     for (std::uint32_t i = 0; i < 3; ++i) {
-        const float place = m.read<float>(f.moby + OMNI_MOBY_POS + 4u * i);
+        const float place = peek<float>(f.moby + OMNI_MOBY_POS + 4u * i);
         f.reading.place[i] = place;
         f.reading.mid[i] = (lo[i] + hi[i]) * 0.5f;
         f.reading.box[i] = hi[i] - lo[i];
@@ -332,32 +322,30 @@ void measure_body(Flying& f) {
 // clean-up, 0x250718, then frees the snapshot slot). And it is hidden (moby_hide) for the picture after the fire,
 // shown on its first flying tick, in case the picture doesn't follow the fields at once.
 bool settle_pose(openrac::gaddr o) {
-    auto m = s_mod->memory();
-    const std::uint8_t to = m.read<std::uint8_t>(o + OMNI_MOBY_PREV_SEQ);
-    const openrac::gaddr cls = m.read<std::uint32_t>(o + OMNI_MOBY_CLASS);
+    const std::uint8_t to = peek<std::uint8_t>(o + OMNI_MOBY_PREV_SEQ);
+    const openrac::gaddr cls = peek<std::uint32_t>(o + OMNI_MOBY_CLASS);
     if (to == 0xFF || !game::valid(cls)) {
         return false;
     }
-    const openrac::gaddr seq = m.read<std::uint32_t>(cls + OMNI_CLASS_SEQS + 4u * to);
+    const openrac::gaddr seq = peek<std::uint32_t>(cls + OMNI_CLASS_SEQS + 4u * to);
     if (!game::valid(seq)) {
         return false;
     }
-    m.write<std::uint8_t>(o + OMNI_MOBY_SEQ, to);
-    m.write<std::uint8_t>(o + OMNI_MOBY_FRAME, m.read<std::uint8_t>(o + OMNI_MOBY_NEXT));
-    m.write<std::uint32_t>(o + OMNI_MOBY_FRAME_DATA, m.read<std::uint32_t>(o + OMNI_MOBY_NEXT_DATA));
-    m.write<std::uint8_t>(o + OMNI_MOBY_SEQ_CUES, m.read<std::uint8_t>(seq + OMNI_SEQ_TRIGGER_COUNT));
-    m.write<float>(o + OMNI_MOBY_ANIM_TIME, 0.0f);
+    poke<std::uint8_t>(o + OMNI_MOBY_SEQ, to);
+    poke<std::uint8_t>(o + OMNI_MOBY_FRAME, peek<std::uint8_t>(o + OMNI_MOBY_NEXT));
+    poke<std::uint32_t>(o + OMNI_MOBY_FRAME_DATA, peek<std::uint32_t>(o + OMNI_MOBY_NEXT_DATA));
+    poke<std::uint8_t>(o + OMNI_MOBY_SEQ_CUES, peek<std::uint8_t>(seq + OMNI_SEQ_TRIGGER_COUNT));
+    poke<float>(o + OMNI_MOBY_ANIM_TIME, 0.0f);
     return true;
 }
 
 // Trace: a moby's animation fields (blended from > to, keys, fraction, step, key data).
 std::string anim_note(openrac::gaddr o) {
-    auto m = s_mod->memory();
     char s[160];
-    std::snprintf(s, sizeof s, "seq %#x>%#x key %d>%d t %.3f rate %.3f data %#x>%#x", m.read<std::uint8_t>(o + OMNI_MOBY_SEQ),
-                  m.read<std::uint8_t>(o + OMNI_MOBY_PREV_SEQ), m.read<std::uint8_t>(o + OMNI_MOBY_FRAME), m.read<std::uint8_t>(o + OMNI_MOBY_NEXT),
-                  m.read<float>(o + OMNI_MOBY_ANIM_TIME), m.read<float>(o + OMNI_MOBY_ANIM_RATE), m.read<std::uint32_t>(o + OMNI_MOBY_FRAME_DATA),
-                  m.read<std::uint32_t>(o + OMNI_MOBY_NEXT_DATA));
+    std::snprintf(s, sizeof s, "seq %#x>%#x key %d>%d t %.3f rate %.3f data %#x>%#x", peek<std::uint8_t>(o + OMNI_MOBY_SEQ),
+                  peek<std::uint8_t>(o + OMNI_MOBY_PREV_SEQ), peek<std::uint8_t>(o + OMNI_MOBY_FRAME), peek<std::uint8_t>(o + OMNI_MOBY_NEXT),
+                  peek<float>(o + OMNI_MOBY_ANIM_TIME), peek<float>(o + OMNI_MOBY_ANIM_RATE), peek<std::uint32_t>(o + OMNI_MOBY_FRAME_DATA),
+                  peek<std::uint32_t>(o + OMNI_MOBY_NEXT_DATA));
     return s;
 }
 
@@ -405,7 +393,7 @@ void trace_body(const Flying& f) {
     if (f.ticks <= 3 || f.ticks == kTraceBodyTick) {
         out += " | " + anim_note(f.moby);
     }
-    s_mod->info(out.c_str());
+    game::mod().info(out.c_str());
 }
 
 // Trace, once a shot (tick kTraceBodyTick): every joint in its own rows from its place, 6 to a line (where the
@@ -419,7 +407,7 @@ void trace_joints(const Flying& f) {
     char part[64];
     for (int j = 0; j < f.joints; ++j) {
         float p[3];
-        if (!s_mod->moby_joint_position(f.slot, j, p)) {
+        if (!game::mod().moby_joint_position(f.slot, j, p)) {
             break;
         }
         const float w[3] = {p[0] - r.place[0], p[1] - r.place[1], p[2] - r.place[2]};
@@ -431,23 +419,21 @@ void trace_joints(const Flying& f) {
         std::snprintf(part, sizeof part, " %d: %.2f %.2f %.2f;", j, o[0], o[1], o[2]);
         line += part;
         if (j % 6 == 5 || j + 1 == f.joints) {
-            s_mod->info(line.c_str());
+            game::mod().info(line.c_str());
         }
     }
 }
 
 // "Modified Suck Cannon: fired enemies face the camera's way" (suck_cannon_face_camera, owner 1.2.286): at the
 // fire its turn becomes upright with its front (first row) the way the camera looks, level (the crosshair's
-// view: the passive camera's view, else OpenRAC's camera), and it keeps that turn the whole flight: no rotation.
-// Looks only. Off: it keeps the turn the gun gave it (pulled in, the game turns it toward the gun, so it
+// view: the passive camera's view, else OpenRAC's camera): the turn its flight starts from (the spin, below, turns
+// it on from there). Looks only. Off: it keeps the turn the gun gave it (pulled in, the game turns it toward the gun, so it
 // faces Ratchet). The rows are the turn it is drawn with (its angles +0x40 stay 0 for a carried enemy).
-// Earlier: the spin, removed-features/suck_cannon_spin/.
 void read_turn(Flying& f) {
-    auto m = s_mod->memory();
     for (std::uint32_t r = 0; r < 3; ++r) {
         float len2 = 0.0f;
         for (std::uint32_t i = 0; i < 3; ++i) {
-            f.turn[r][i] = m.read<float>(f.moby + OMNI_MOBY_ROWS + 16u * r + 4u * i);
+            f.turn[r][i] = peek<float>(f.moby + OMNI_MOBY_ROWS + 16u * r + 4u * i);
             len2 += f.turn[r][i] * f.turn[r][i];
         }
         f.row_len[r] = std::sqrt(len2);
@@ -477,18 +463,69 @@ void face_camera(Flying& f) {
     }
 }
 
-// "Modified Suck Cannon: fired enemies roll forward (turns a second)" (suck_cannon_spin_speed, owner 1.2.292; 1.2.290-
-// 1.2.291 a clockwise spin round the camera's way: axis = crosshair_view's forward, else the shot's way; earlier spins
-// 1.2.178-1.2.285: removed-features/suck_cannon_spin/). A front roll, head over heels: it turns round its own side
-// row (axis), from its turn above (the camera's way, or the gun's), right-handed round its left (rows forward, left,
-// up: left x up = forward), so its top goes forward and down. Its pose and turn are fixed in flight (the 1.2.287
-// log), so its body's middle in its own rows is read until it starts (tick kSpinFrom: the first picture shown is
-// tick 1's) and then turned with it each tick, not read again (read while turning, it would lag).
+// "Suck Cannon: fired enemies turn" (suck_cannon_spin_way) at "... (turns a second)" (suck_cannon_spin_speed): a fired
+// enemy turns in flight, from its turn above (the camera's way, or the gun's), right-handed round an axis fixed at
+// the fire. Which axis is the way's line in k_spin_ways:
+// - clockwise (owner 1.2.625, as 1.2.290-1.2.291): the way the camera looks (crosshair_view's forward; no view: the
+//   shot's way). Rows are forward, left, up, so round forward its left side rises and its top goes right:
+//   clockwise as the player sees it.
+// - roll forward (owner 1.2.292): its own left (left x up = forward: its top goes forward and down, head over heels).
+// Earlier spins 1.2.178-1.2.285: removed-features/suck_cannon_spin/. Its pose and turn are fixed in flight (the
+// 1.2.287 log), so its body's middle in its own rows is read until it starts (tick kSpinFrom: the first picture
+// shown is tick 1's) and then turned with it each tick, not read again (read while turning, it would lag).
 constexpr float kTwoPi = 6.28318530718f;
 
-void spin_axis(Flying& f) {
+// The camera's way at the fire (of length 1); no view: the way the shot flies; neither: false.
+bool view_way(const Flying& f, float (&out)[3]) {
+    openrac_camera view;
+    const bool seen = lock_cam::crosshair_view(view);
+    const float* way = seen ? view.forward : f.shot.velocity;
+    const float len = length(way);
+    if (len <= 0.001f) {
+        return false;
+    }
     for (int i = 0; i < 3; ++i) {
-        f.axis[i] = f.turn[1][i];  // its left (of length 1)
+        out[i] = way[i] / len;
+    }
+    return true;
+}
+
+// Its own left (of length 1).
+bool own_left(const Flying& f, float (&out)[3]) {
+    for (int i = 0; i < 3; ++i) {
+        out[i] = f.turn[1][i];
+    }
+    return true;
+}
+
+struct SpinWayLine {
+    SpinWay way;
+    const char* value;                             // suck_cannon_spin_way's value
+    const char* says;                              // the log's words
+    bool (*axis)(const Flying&, float (&)[3]);     // what it turns round, right-handed (false: none to give)
+};
+constexpr SpinWayLine k_spin_ways[] = {
+    {SpinWay::kClockwise, "clockwise", "spins clockwise", view_way},  // the first line is the default
+    {SpinWay::kRollForward, "roll_forward", "rolls forward", own_left},
+};
+
+const SpinWayLine& spin_way_line(SpinWay way) {
+    for (const SpinWayLine& line : k_spin_ways) {
+        if (line.way == way) {
+            return line;
+        }
+    }
+    return k_spin_ways[0];
+}
+
+// The trace's words for a fired enemy's turn.
+std::string spin_note() {
+    return std::string(", ") + spin_way_line(s_shot.spin_way).says;
+}
+
+void spin_axis(Flying& f) {
+    if (!spin_way_line(s_shot.spin_way).axis(f, f.axis)) {
+        own_left(f, f.axis);
     }
 }
 
@@ -528,10 +565,9 @@ void write_turn(const Flying& f) {
     }
     float rows[3][3];
     turn_now(f, rows);
-    auto m = s_mod->memory();
     for (std::uint32_t r = 0; r < 3; ++r) {
         for (std::uint32_t i = 0; i < 3; ++i) {
-            m.write<float>(f.moby + OMNI_MOBY_ROWS + 16u * r + 4u * i, rows[r][i] * f.row_len[r]);
+            poke<float>(f.moby + OMNI_MOBY_ROWS + 16u * r + 4u * i, rows[r][i] * f.row_len[r]);
         }
     }
 }
@@ -544,12 +580,11 @@ void write_turn(const Flying& f) {
 constexpr float kCullLeast = 2.0f;  // the culling sphere's least radius: it holds the whole body, uncurled too
 
 void place_on_shot(Flying& f) {
-    auto m = s_mod->memory();
     for (std::uint32_t i = 0; i < 3; ++i) {
-        m.write<float>(f.moby + OMNI_MOBY_POS + 4u * i, f.shot.point[i] - f.body[i]);
-        m.write<float>(f.moby + OMNI_MOBY_BSPHERE + 4u * i, f.shot.point[i] * OMNI_MOBY_BSPHERE_SCALE);
+        poke<float>(f.moby + OMNI_MOBY_POS + 4u * i, f.shot.point[i] - f.body[i]);
+        poke<float>(f.moby + OMNI_MOBY_BSPHERE + 4u * i, f.shot.point[i] * OMNI_MOBY_BSPHERE_SCALE);
     }
-    m.write<float>(f.moby + OMNI_MOBY_BSPHERE + 12u, f.cull_radius * OMNI_MOBY_BSPHERE_SCALE);
+    poke<float>(f.moby + OMNI_MOBY_BSPHERE + 12u, f.cull_radius * OMNI_MOBY_BSPHERE_SCALE);
 }
 
 // The trace's: once each time it changes, whether the game drew the enemy in the last picture (OpenRAC's
@@ -558,7 +593,7 @@ void trace_drawn(Flying& f, const float hero[3]) {
     if (!s_trace) {
         return;
     }
-    for (const openrac_moby& o : s_mod->moby_list()) {
+    for (const openrac_moby& o : game::mod().moby_list()) {
         if (o.slot != f.slot) {
             continue;
         }
@@ -569,7 +604,7 @@ void trace_drawn(Flying& f, const float hero[3]) {
             char line[200];
             std::snprintf(line, sizeof line, "suck cannon: slot %d %s in the last picture at tick %d (flags %#x%s), %.1f from Ratchet", f.slot,
                           drawn != 0 ? "drawn" : "NOT drawn", f.ticks, o.flags, f.hidden ? ", hidden by the mod" : "", length(d));
-            s_mod->info(line);
+            game::mod().info(line);
         }
         return;
     }
@@ -584,19 +619,15 @@ using lob::Lob;
 
 // Where the shot aims to land: the target's aim point.
 void target_point(const Flying& f, float (&out)[3]) {
-    auto m = s_mod->memory();
-    for (std::uint32_t i = 0; i < 3; ++i) {
-        out[i] = m.read<float>(f.target + OMNI_MOBY_POS + 4u * i);
-    }
+    game::peek3(f.target + OMNI_MOBY_POS, out);
     out[2] += f.target_height;
 }
 
 // Sets what the line test passes over (s_hero_slot, s_item_slot) to this tick's.
 void note_skips() {
-    auto m = s_mod->memory();
-    s_hero_slot = s_mod->moby_slot_of(m.read<std::uint32_t>(s_hero + OMNI_HERO_MOBY));
-    const openrac::gaddr item = m.read<std::uint32_t>(s_hero + OMNI_HERO_ITEM_MOBY);
-    s_item_slot = game::valid(item) ? s_mod->moby_slot_of(item) : -1;
+    s_hero_slot = game::mod().moby_slot_of(peek<std::uint32_t>(hero_at(OMNI_HERO_MOBY)));
+    const openrac::gaddr item = peek<std::uint32_t>(hero_at(OMNI_HERO_ITEM_MOBY));
+    s_item_slot = game::valid(item) ? game::mod().moby_slot_of(item) : -1;
 }
 
 // Aims a shot (velocity v, from `from`) by the shared rule (lob::launch) within G1_SUCK_SHOT_REACH; returns
@@ -620,9 +651,8 @@ Lob lob_at_aim(Flying& f) {
 // Puts a fired enemy on a projectile of the mod's: the enemy is driven (its own update, the game's
 // flight, stops). False when it can't be (another mod drives it): the game flies it then.
 bool carry(openrac::gaddr o, openrac::gaddr record) {
-    auto m = s_mod->memory();
-    const int slot = s_mod->moby_slot_of(o);
-    if (slot < 0 || !s_mod->moby_drive(slot, true)) {
+    const int slot = game::mod().moby_slot_of(o);
+    if (slot < 0 || !game::mod().moby_drive(slot, true)) {
         return false;
     }
     Flying* f = nullptr;
@@ -636,42 +666,42 @@ bool carry(openrac::gaddr o, openrac::gaddr record) {
     }
     *f = Flying{};
     f->moby = o;
-    f->cls = m.read<std::uint32_t>(o + OMNI_MOBY_CLASS);
+    f->cls = peek<std::uint32_t>(o + OMNI_MOBY_CLASS);
     f->record = record;
     f->slot = slot;
     for (std::uint32_t i = 0; i < 3; ++i) {
-        const float carried = kShot.carries ? 0.0f : m.read<float>(s_hero + OMNI_HERO_DISPLACEMENT + 4u * i);
-        f->shot.velocity[i] = (m.read<float>(record + OMNI_FLIGHT_VELOCITY + 4u * i) - carried) * kShot.speed * s_shot.speed;
-        f->shot.point[i] = m.read<float>(o + OMNI_MOBY_POS + 4u * i);  // the gun's joint
+        const float carried = kShot.carries ? 0.0f : peek<float>(hero_at(OMNI_HERO_DISPLACEMENT) + 4u * i);
+        f->shot.velocity[i] = (peek<float>(record + OMNI_FLIGHT_VELOCITY + 4u * i) - carried) * kShot.speed * s_shot.speed;
+        f->shot.point[i] = peek<float>(o + OMNI_MOBY_POS + 4u * i);  // the gun's joint
     }
     f->shot.life = G1_SUCK_SHOT_LIFE_MOST;  // the safety net only: it bursts where it lands
     f->shot.reach = s_shot.range_burst ? G1_SUCK_SHOT_REACH : 0.0f;  // from Ratchet (fly's `from`), as the game's
     s_shot_speed = length(f->shot.velocity) / frame_scale();  // for the arc line's next preview
-    m.write<std::uint32_t>(record + OMNI_FLIGHT_TARGET, 0);
+    poke<std::uint32_t>(record + OMNI_FLIGHT_TARGET, 0);
     float height = 0.0f;
     const openrac::gaddr target = kShot.homes_on_crosshair ? lock_cam::crosshair_target_enemy(height) : 0;
     if (target != 0) {
         f->target = target;
-        f->target_cls = m.read<std::uint32_t>(target + OMNI_MOBY_CLASS);
+        f->target_cls = peek<std::uint32_t>(target + OMNI_MOBY_CLASS);
         f->target_height = height;
     }
     const Lob lob = s_shot.arc ? lob_at_aim(*f) : Lob::kStraight;  // arc off: gravity 0, the gun's aim
-    const float radius = m.read<float>(o + OMNI_MOBY_BSPHERE + 12u) / OMNI_MOBY_BSPHERE_SCALE;  // shrunk in the gun
+    const float radius = peek<float>(o + OMNI_MOBY_BSPHERE + 12u) / OMNI_MOBY_BSPHERE_SCALE;  // shrunk in the gun
     f->cull_radius = radius > kCullLeast && radius < 100.0f ? radius : kCullLeast;
     read_turn(*f);
     face_camera(*f);
     spin_axis(*f);
     write_turn(*f);
     place_on_shot(*f);
-    f->hidden = s_shot.fired_pose && s_mod->moby_hide(slot, true);
+    f->hidden = s_shot.fired_pose && game::mod().moby_hide(slot, true);
     if (s_trace) {
         char line[256];
         // Its speed: units a tick, and the frame scale (60 / ticks a second, if it is what the name says).
         std::snprintf(line, sizeof line, "suck cannon: carries class %#x (slot %d), %.4f a tick at frame scale %.3f%s%s%s",
-                      m.read<std::int16_t>(o + OMNI_MOBY_OCLASS), slot, length(f->shot.velocity), frame_scale(),
+                      peek<std::int16_t>(o + OMNI_MOBY_OCLASS), slot, length(f->shot.velocity), frame_scale(),
                       target != 0 ? ", heads at the crosshair's enemy" : "", s_shot.arc ? lob::name(lob) : ", straight",
-                      s_shot.spin > 0.0f ? ", rolls forward" : "");
-        s_mod->info(line);
+                      s_shot.spin > 0.0f ? spin_note().c_str() : "");
+        game::mod().info(line);
     }
     return true;
 }
@@ -683,36 +713,35 @@ bool carry(openrac::gaddr o, openrac::gaddr record) {
 // Shows a fired enemy hidden for its first picture (suck_cannon_fired_pose).
 void show(Flying& f) {
     if (f.hidden) {
-        s_mod->moby_hide(f.slot, false);
+        game::mod().moby_hide(f.slot, false);
         f.hidden = false;
     }
 }
 
 void let_go(Flying& f, bool quietly) {
     show(f);
-    auto m = s_mod->memory();
     const float* v = f.shot.velocity;
     const float speed = length(v);
     for (std::uint32_t i = 0; i < 3; ++i) {  // its body's middle a little short of the point
         const float back = speed > 0.0f ? v[i] * (0.1f / speed) : 0.0f;
-        m.write<float>(f.moby + OMNI_MOBY_POS + 4u * i, f.shot.point[i] - back - f.body[i]);
-        m.write<float>(f.record + OMNI_FLIGHT_VELOCITY + 4u * i, 0.0f);
+        poke<float>(f.moby + OMNI_MOBY_POS + 4u * i, f.shot.point[i] - back - f.body[i]);
+        poke<float>(f.record + OMNI_FLIGHT_VELOCITY + 4u * i, 0.0f);
     }
     if (quietly) {
         const float z = std::min(f.shot.point[2], G1_FLIGHT_FLOOR) - 1.0f;
-        m.write<float>(f.moby + OMNI_MOBY_POS + 8u, z);
-        m.write<float>(f.moby + OMNI_MOBY_SCALE, 0.001f);
+        poke<float>(f.moby + OMNI_MOBY_POS + 8u, z);
+        poke<float>(f.moby + OMNI_MOBY_SCALE, 0.001f);
     }
-    m.write<std::int16_t>(f.record + OMNI_FLIGHT_MODE, G1_FLIGHT_FIRED);
-    m.write<std::uint32_t>(f.record + OMNI_FLIGHT_TARGET, 0);
-    m.write<float>(f.record + OMNI_FLIGHT_RADIUS, kBurstRadius);
-    if (m.read<std::int32_t>(f.record + OMNI_FLIGHT_LIFE) <= 0) {
-        m.write<std::int32_t>(f.record + OMNI_FLIGHT_LIFE, 1);
+    poke<std::int16_t>(f.record + OMNI_FLIGHT_MODE, G1_FLIGHT_FIRED);
+    poke<std::uint32_t>(f.record + OMNI_FLIGHT_TARGET, 0);
+    poke<float>(f.record + OMNI_FLIGHT_RADIUS, kBurstRadius);
+    if (peek<std::int32_t>(f.record + OMNI_FLIGHT_LIFE) <= 0) {
+        poke<std::int32_t>(f.record + OMNI_FLIGHT_LIFE, 1);
     }
-    s_mod->moby_drive(f.slot, false);
+    game::mod().moby_drive(f.slot, false);
 }
 
-// "Infinite Suck Cannon ammo" (Debug suck_infinite_ammo, F9 switches it; owner 1.2.200, for testing):
+// "Infinite Suck Cannon ammo" (Debug suck_infinite_ammo, the End key switches it; owner 1.2.200, for testing):
 // where a shot ends (after its hit and blast) its enemy goes back into the gun instead of bursting, put
 // there as the game puts a pulled enemy in: its slot in hero OMNI_HERO_CARRIED and that slot's number in
 // its record (L00 0x2DB5A4), flag 0x1000 off (the step from pulled to held, 0x2DE2E4), mode held, size 0
@@ -720,37 +749,36 @@ void let_go(Flying& f, bool quietly) {
 // (UpdateHeroSlots 0x2DBB10). An empty gun waits in state 1, which never looks at the slots: it is put
 // to state 0, whose first step goes to holding. False (no free slot): it is let go as usual.
 bool recycle(Flying& f) {
-    auto m = s_mod->memory();
     const int slots = gold() ? G1_SUCK_CANNON_SLOTS_GOLD : G1_SUCK_CANNON_SLOTS;
     int free = -1;
     for (int i = 0; i < slots && free < 0; ++i) {
-        free = m.read<std::uint32_t>(s_hero + OMNI_HERO_CARRIED + 4u * i) == 0 ? i : -1;
+        free = peek<std::uint32_t>(hero_at(OMNI_HERO_CARRIED) + 4u * i) == 0 ? i : -1;
     }
     if (free < 0) {
         return false;
     }
     show(f);
-    s_mod->moby_drive(f.slot, false);
+    game::mod().moby_drive(f.slot, false);
     for (std::uint32_t i = 0; i < 3; ++i) {
-        m.write<float>(f.moby + OMNI_MOBY_POS + 4u * i, f.shot.point[i]);
-        m.write<float>(f.record + OMNI_FLIGHT_VELOCITY + 4u * i, 0.0f);
+        poke<float>(f.moby + OMNI_MOBY_POS + 4u * i, f.shot.point[i]);
+        poke<float>(f.record + OMNI_FLIGHT_VELOCITY + 4u * i, 0.0f);
     }
-    m.write<std::uint32_t>(f.record + OMNI_FLIGHT_TARGET, 0);
-    m.write<std::int16_t>(f.record + OMNI_FLIGHT_SLOT, static_cast<std::int16_t>(free));
-    m.write<std::int16_t>(f.record + OMNI_FLIGHT_MODE, G1_FLIGHT_HELD);
-    m.write<float>(f.moby + OMNI_MOBY_SCALE, 0.0f);
-    const std::uint16_t flags = m.read<std::uint16_t>(f.moby + OMNI_MOBY_FLAGS);
-    m.write<std::uint16_t>(f.moby + OMNI_MOBY_FLAGS, static_cast<std::uint16_t>(flags & ~G1_MOBY_FLAG_AIM_TARGET));
-    m.write<std::uint32_t>(s_hero + OMNI_HERO_CARRIED + 4u * static_cast<std::uint32_t>(free), f.moby);
-    const openrac::gaddr gun = m.read<std::uint32_t>(s_hero + OMNI_HERO_ITEM_MOBY);
-    if (m.read<std::int32_t>(s_hero + OMNI_HERO_ITEM_ID) == G1_ITEM_SUCK_CANNON && game::valid(gun)
-        && m.read<std::uint8_t>(gun + OMNI_MOBY_STATE) == G1_SUCK_CANNON_EMPTY) {
-        m.write<std::uint8_t>(gun + OMNI_MOBY_STATE, G1_SUCK_CANNON_START);
+    poke<std::uint32_t>(f.record + OMNI_FLIGHT_TARGET, 0);
+    poke<std::int16_t>(f.record + OMNI_FLIGHT_SLOT, static_cast<std::int16_t>(free));
+    poke<std::int16_t>(f.record + OMNI_FLIGHT_MODE, G1_FLIGHT_HELD);
+    poke<float>(f.moby + OMNI_MOBY_SCALE, 0.0f);
+    const std::uint16_t flags = peek<std::uint16_t>(f.moby + OMNI_MOBY_FLAGS);
+    poke<std::uint16_t>(f.moby + OMNI_MOBY_FLAGS, static_cast<std::uint16_t>(flags & ~G1_MOBY_FLAG_AIM_TARGET));
+    poke<std::uint32_t>(hero_at(OMNI_HERO_CARRIED) + 4u * static_cast<std::uint32_t>(free), f.moby);
+    const openrac::gaddr gun = peek<std::uint32_t>(hero_at(OMNI_HERO_ITEM_MOBY));
+    if (peek<std::int32_t>(hero_at(OMNI_HERO_ITEM_ID)) == G1_ITEM_SUCK_CANNON && game::valid(gun)
+        && peek<std::uint8_t>(gun + OMNI_MOBY_STATE) == G1_SUCK_CANNON_EMPTY) {
+        poke<std::uint8_t>(gun + OMNI_MOBY_STATE, G1_SUCK_CANNON_START);
     }
     if (s_trace) {
         char line[96];
         std::snprintf(line, sizeof line, "suck cannon: infinite ammo: its enemy back in the gun (slot %d)", free);
-        s_mod->info(line);
+        game::mod().info(line);
     }
     return true;
 }
@@ -766,7 +794,7 @@ void hit(const Flying& f) {
         h.position[i] = f.shot.point[i];
         h.velocity[i] = f.shot.velocity[i];
     }
-    s_mod->moby_hit(h);
+    game::mod().moby_hit(h);
 }
 
 // The mod's blast where the shot ended (G1_SUCK_BLAST_NORMAL / _GOLD): each thing weapons may aim at
@@ -775,17 +803,16 @@ void hit(const Flying& f) {
 void blast(const Flying& f) {
     const bool is_gold = gold();
     const G1Blast& b = is_gold ? G1_SUCK_BLAST_GOLD : G1_SUCK_BLAST_NORMAL;
-    auto m = s_mod->memory();
     openrac::gaddr found[64];
     const int n = lock_cam::aim_targets_in_sphere(f.shot.point, b.radius, found, 64);
     int sent = 0;
     for (int i = 0; i < n; ++i) {
-        const int slot = s_mod->moby_slot_of(found[i]);
+        const int slot = game::mod().moby_slot_of(found[i]);
         if (slot < 0 || slot == f.slot || slot == s_hero_slot) {
             continue;
         }
-        const float dx = m.read<float>(found[i] + OMNI_MOBY_POS) - f.shot.point[0];
-        const float dy = m.read<float>(found[i] + OMNI_MOBY_POS + 4u) - f.shot.point[1];
+        const float dx = peek<float>(found[i] + OMNI_MOBY_POS) - f.shot.point[0];
+        const float dy = peek<float>(found[i] + OMNI_MOBY_POS + 4u) - f.shot.point[1];
         const float flat = std::sqrt(dx * dx + dy * dy);
         openrac_hit h{};
         h.victim = slot;
@@ -798,7 +825,7 @@ void blast(const Flying& f) {
         h.velocity[0] = flat > 0.0f ? dx / flat * b.push_out : b.push_out;  // atan2(0, 0) is 0: along x
         h.velocity[1] = flat > 0.0f ? dy / flat * b.push_out : 0.0f;
         h.velocity[2] = b.push_up;
-        sent += s_mod->moby_hit(h) ? 1 : 0;
+        sent += game::mod().moby_hit(h) ? 1 : 0;
     }
     if (is_gold && s_take_back) {
         Bursting* slot = &s_bursting[0];
@@ -814,7 +841,7 @@ void blast(const Flying& f) {
         char line[128];
         std::snprintf(line, sizeof line, "suck cannon: %s blast, radius %.2f damage %.1f, hits %d", is_gold ? "gold" : "normal", b.radius,
                       b.damage, sent);
-        s_mod->info(line);
+        game::mod().info(line);
     }
 }
 
@@ -828,7 +855,7 @@ int on_game_hit(void*, const openrac_hit* h) {
             if (s_trace) {
                 char line[96];
                 std::snprintf(line, sizeof line, "suck cannon: the game's gold blast on slot %d taken back", h->victim);
-                s_mod->info(line);
+                game::mod().info(line);
             }
             return 1;
         }
@@ -850,24 +877,23 @@ const char* end_name(projectile::End e) {
 // back after with anything the game added to it in the meantime kept first.
 template <class Original>
 void fire_without_target(Original& original, std::uint32_t gun) {
-    auto m = s_mod->memory();
-    const openrac::gaddr head_at = s_mod->relocate_level(0, s_updates);
-    const std::uint32_t head = m.read<std::uint32_t>(head_at);
-    m.write<std::uint32_t>(head_at, 0);
+    const openrac::gaddr head_at = game::level_at(game::disc().moby_updates);
+    const std::uint32_t head = peek<std::uint32_t>(head_at);
+    poke<std::uint32_t>(head_at, 0);
     original(gun);
-    const std::uint32_t now = m.read<std::uint32_t>(head_at);
+    const std::uint32_t now = peek<std::uint32_t>(head_at);
     if (now == 0) {
-        m.write<std::uint32_t>(head_at, head);
+        poke<std::uint32_t>(head_at, head);
     } else {
         openrac::gaddr last = now;
         for (int i = 0; i < 1024; ++i) {
-            const std::uint32_t next = m.read<std::uint32_t>(last + OMNI_MOBY_UPDATE_NEXT);
+            const std::uint32_t next = peek<std::uint32_t>(last + OMNI_MOBY_UPDATE_NEXT);
             if (!game::valid(next)) {
                 break;
             }
             last = next;
         }
-        m.write<std::uint32_t>(last + OMNI_MOBY_UPDATE_NEXT, head);
+        poke<std::uint32_t>(last + OMNI_MOBY_UPDATE_NEXT, head);
     }
 }
 
@@ -888,11 +914,10 @@ struct PullAim {
 PullAim aim_pull(std::uint32_t gun) {
     PullAim saved;
     s_pulled_at = false;
-    if (!s_pull_aim || s_hero == 0 || !tags::has(tags::Tag::PassiveCamera)) {
+    if (!s_pull_aim || !tags::has(tags::Tag::PassiveCamera)) {
         return saved;
     }
-    auto m = s_mod->memory();
-    const std::int32_t state = m.read<std::int32_t>(s_hero + OMNI_HERO_STATE);
+    const std::int32_t state = peek<std::int32_t>(hero_at(OMNI_HERO_STATE));
     float from[3];
     float pitch = 0.0f;
     if (state == G1_STATE_LOOK || state == G1_STATE_LOOK_RELEASE_WAIT || !lock_cam::muzzle_point(gun, from)
@@ -900,10 +925,10 @@ PullAim aim_pull(std::uint32_t gun) {
         return saved;
     }
     saved.on = true;
-    saved.pitch = m.read<float>(s_hero + OMNI_HERO_ITEM_PITCH);
-    saved.from_gun = m.read<std::int16_t>(s_hero + OMNI_HERO_ITEM_PITCH_FROM_GUN);
-    m.write<float>(s_hero + OMNI_HERO_ITEM_PITCH, pitch);
-    m.write<std::int16_t>(s_hero + OMNI_HERO_ITEM_PITCH_FROM_GUN, 0);
+    saved.pitch = peek<float>(hero_at(OMNI_HERO_ITEM_PITCH));
+    saved.from_gun = peek<std::int16_t>(hero_at(OMNI_HERO_ITEM_PITCH_FROM_GUN));
+    poke<float>(hero_at(OMNI_HERO_ITEM_PITCH), pitch);
+    poke<std::int16_t>(hero_at(OMNI_HERO_ITEM_PITCH_FROM_GUN), 0);
     s_pulled_at = true;
     s_pull_pitch = pitch;
     return saved;
@@ -911,17 +936,15 @@ PullAim aim_pull(std::uint32_t gun) {
 
 void aim_pull_back(const PullAim& saved) {
     if (saved.on) {
-        auto m = s_mod->memory();
-        m.write<float>(s_hero + OMNI_HERO_ITEM_PITCH, saved.pitch);
-        m.write<std::int16_t>(s_hero + OMNI_HERO_ITEM_PITCH_FROM_GUN, saved.from_gun);
+        poke<float>(hero_at(OMNI_HERO_ITEM_PITCH), saved.pitch);
+        poke<std::int16_t>(hero_at(OMNI_HERO_ITEM_PITCH_FROM_GUN), saved.from_gun);
     }
 }
 
 // The Suck Cannon's update. On its firing tick: the shot is fired by the profile.
 template <class Original>
 void update(Original& original, std::uint32_t gun) {
-    auto m = s_mod->memory();
-    if (!game::valid(gun) || m.read<std::uint8_t>(gun + OMNI_MOBY_STATE) != G1_SUCK_CANNON_FIRING) {
+    if (!game::valid(gun) || peek<std::uint8_t>(gun + OMNI_MOBY_STATE) != G1_SUCK_CANNON_FIRING) {
         original(gun);
         return;
     }
@@ -946,18 +969,18 @@ void update(Original& original, std::uint32_t gun) {
         const std::string launched = s_trace ? anim_note(shot) : std::string();
         const bool settled = settle_pose(shot);
         if (s_trace) {
-            s_mod->info(("suck cannon: animation in the gun " + held_anim + "; after the launch " + launched
+            game::mod().info(("suck cannon: animation in the gun " + held_anim + "; after the launch " + launched
                          + (settled ? "; set to its flying pose " + anim_note(shot) : std::string("; not set (no sequence)")))
                             .c_str());
         }
     } else if (carried && s_trace) {
-        s_mod->info(("suck cannon: animation in the gun " + held_anim + "; after the launch " + anim_note(shot)).c_str());
+        game::mod().info(("suck cannon: animation in the gun " + held_anim + "; after the launch " + anim_note(shot)).c_str());
     }
     if (s_trace) {
         char line[128];
-        std::snprintf(line, sizeof line, "suck cannon: fired class %#x, flight record %s", m.read<std::int16_t>(shot + OMNI_MOBY_OCLASS),
+        std::snprintf(line, sizeof line, "suck cannon: fired class %#x, flight record %s", peek<std::int16_t>(shot + OMNI_MOBY_OCLASS),
                       record == 0 ? "not found (flies as vanilla)" : carried ? "found" : "found, but not driven (flies as vanilla)");
-        s_mod->info(line);
+        game::mod().info(line);
     }
 }
 
@@ -968,19 +991,20 @@ void update(Original& original, std::uint32_t gun) {
 constexpr float kArcSpeedGuess = 0.55f;  // before the first shot: units a tick at frame scale 1 (G1Shot's ~22/s x 1.5)
 lob::ArcPreview s_arc;
 
-// Each game tick, the Suck Cannon's test key (only with its setting on): F9 switches infinite ammo on and off.
+// Each game tick, the Suck Cannon's test key (only with its setting on): End switches infinite ammo on and off. (F9 until
+// 1.2.622: OpenRAC's own volume key.)
 void read_keys() {
-    static const int ammo_key = openrac::bind_from_name("F9");
-    if (s_mod->loaded_level() < 0 || s_mod->api().input == nullptr) {
+    static const int ammo_key = openrac::bind_from_name("End");
+    if (game::mod().loaded_level() < 0 || game::mod().api().input == nullptr) {
         return;
     }
-    const openrac::Input in = s_mod->input();
+    const openrac::Input in = game::mod().input();
     if (!in.focused() || in.overlay()) {
         return;
     }
     if (s_infinite && in.pressed(ammo_key)) {
         s_infinite_on = !s_infinite_on;
-        s_mod->info(s_infinite_on ? "Infinite Suck Cannon ammo: on" : "Infinite Suck Cannon ammo: off");
+        game::mod().info(s_infinite_on ? "Infinite Suck Cannon ammo: on" : "Infinite Suck Cannon ammo: off");
     }
 }
 
@@ -999,7 +1023,7 @@ void preview_arc(std::uint32_t gun) {
     }
     float g = 0.0f;
     float aim[3];
-    const int hero_slot = s_mod->moby_slot_of(s_mod->memory().read<std::uint32_t>(s_hero + OMNI_HERO_MOBY));
+    const int hero_slot = game::mod().moby_slot_of(peek<std::uint32_t>(hero_at(OMNI_HERO_MOBY)));
     const Lob lob = launch(v, from, target, height, hero_slot, g, aim);
     s_arc.work_out(from, v, g, aim, lob);
 }
@@ -1031,9 +1055,17 @@ namespace {
 bool s_hooked = false;  // its hook taken (at the start, whatever the setting: connect.h)
 }  // namespace
 
-bool load(openrac::Mod& mod, const omni_disc& disc, bool on, bool trace, bool blast_on, bool face_camera_on,
+SpinWay spin_way_of(const std::string& value) {
+    for (const SpinWayLine& line : k_spin_ways) {
+        if (value == line.value) {
+            return line.way;
+        }
+    }
+    return k_spin_ways[0].way;
+}
+
+bool load(openrac::Mod& mod, bool on, bool trace, bool blast_on, bool face_camera_on,
           const ShotSettings& shot, bool arc_line_on, bool infinite_on, bool pull_aim_on, std::string& why) {
-    s_mod = &mod;
     s_trace = trace;
     s_face_camera = face_camera_on;
     s_shot = shot;
@@ -1041,31 +1073,28 @@ bool load(openrac::Mod& mod, const omni_disc& disc, bool on, bool trace, bool bl
     s_infinite = infinite_on;
     s_pull_aim = pull_aim_on;
     if (!connect::first()) {
-        // A setting changed while playing (connect.h): the shots in flight fly on. The blast's hit watch is the
-        // start's (one mod alone may hold it): it blasts only if it was on at the start.
-        s_blast = blast_on && s_blast_at_start;
+        // A setting changed while playing (connect.h): the shots in flight fly on. The blast needs nothing from the
+        // start (a cannon switched on while playing did no damage until 1.2.632: its blast stayed the start's). Only
+        // the gold cannon's hit watch is the start's (one mod alone may hold it): without it the gold shot keeps the
+        // game's own blast (s_take_back, where a shot lands).
+        s_blast = blast_on;
         s_on = on && s_hooked;
         return s_on;
     }
     s_on = false;
     s_hooked = false;
     s_blast = blast_on;
-    s_blast_at_start = blast_on;
     s_infinite_on = false;
     s_arc = lob::ArcPreview{};
     s_pulled_at = false;
     s_take_back = false;
-    s_hero = disc.hero;
-    s_updates = disc.moby_updates;
-    s_gold = disc.weapon_gold;
-    s_frame_scale = disc.frame_scale;
     for (Flying& f : s_flying) {
         f = Flying{};
     }
     for (Bursting& g : s_bursting) {
         g = Bursting{};
     }
-    if (s_updates == 0) {
+    if (game::disc().moby_updates == 0) {
         if (on) {
             why = " Modified Suck Cannon: not on this disc yet.";
         }
@@ -1088,10 +1117,10 @@ bool load(openrac::Mod& mod, const omni_disc& disc, bool on, bool trace, bool bl
     s_hooked = true;
     s_on = on;
     if (mod.has_input()) {
-        mod.on_frame([] { read_keys(); });  // (asks s_infinite: the F9 key does nothing with its setting off)
+        mod.on_frame([] { read_keys(); });  // (asks s_infinite: the End key does nothing with its setting off)
     }
     // Start-only (connect.h): another mod may need the hits, so the watch is taken only when it is on at the start.
-    if (on && s_blast && s_gold != 0) {
+    if (on && s_blast && game::disc().weapon_gold != 0) {
         try {
             mod.on_moby_hit(on_game_hit);
             s_take_back = true;
@@ -1118,10 +1147,6 @@ bool busy() {
 }
 
 void after_level_tick() {
-    if (s_mod == nullptr) {
-        return;
-    }
-    auto m = s_mod->memory();
     for (Bursting& g : s_bursting) {
         if (g.slot >= 0 && ++g.ticks > kBurstTicks) {
             g = Bursting{};
@@ -1136,20 +1161,18 @@ void after_level_tick() {
     }
     note_skips();
     float hero[3];
-    for (std::uint32_t i = 0; i < 3; ++i) {
-        hero[i] = m.read<float>(s_hero + OMNI_HERO_POS + 4u * i);
-    }
+    game::peek3(hero_at(OMNI_HERO_POS), hero);
     const float fs = frame_scale();
     for (Flying& f : s_flying) {
         if (f.moby == 0) {
             continue;
         }
-        if (deleted(f.moby) || m.read<std::uint32_t>(f.moby + OMNI_MOBY_CLASS) != f.cls) {
+        if (deleted(f.moby) || peek<std::uint32_t>(f.moby + OMNI_MOBY_CLASS) != f.cls) {
             f = Flying{};  // gone (a level change ends the drive too)
             continue;
         }
         ++f.ticks;
-        if (f.target != 0 && (deleted(f.target) || m.read<std::uint32_t>(f.target + OMNI_MOBY_CLASS) != f.target_cls)) {
+        if (f.target != 0 && (deleted(f.target) || peek<std::uint32_t>(f.target + OMNI_MOBY_CLASS) != f.target_cls)) {
             f.target = 0;  // gone: it flies straight on from where it was heading
         }
         if (f.target != 0) {
@@ -1166,12 +1189,12 @@ void after_level_tick() {
         const bool kept = f.target != 0 && lock_cam::live_target(g1_weapon_by_item(G1_ITEM_SUCK_CANNON), f.target);
         s_kept_target = kept ? f.target : 0;
         s_passed = 0;
-        projectile::End end = projectile::fly(*s_mod, f.shot, fs, f.slot, skip, hero);
+        projectile::End end = projectile::fly(game::mod(), f.shot, fs, f.slot, skip, hero);
         s_kept_target = 0;
         if (s_trace && s_passed > 0) {
             char line[96];
             std::snprintf(line, sizeof line, "suck cannon: passed through %d other enemies to its target", s_passed);
-            s_mod->info(line);
+            game::mod().info(line);
         }
         // Out of reach: past its range from Ratchet (suck_cannon_range_burst: bursts there), or fallen far below
         // him (a pit: the safety net, quietly).
@@ -1197,7 +1220,7 @@ void after_level_tick() {
                 std::snprintf(line, sizeof line,
                               "suck cannon: tick %d, its body's middle is (%.2f, %.2f, up %.2f) from its place (%d joints)",
                               f.ticks, f.body[0], f.body[1], f.body[2], f.joints);
-                s_mod->info(line);
+                game::mod().info(line);
             }
             continue;
         }
@@ -1215,8 +1238,8 @@ void after_level_tick() {
             char line[160];
             std::snprintf(line, sizeof line, "suck cannon: shot ends after %d ticks: %s (slot %d class %#x), %.1f from Ratchet", f.ticks,
                           at_range ? "reached its range, bursts in the air" : end_name(end), end == projectile::HIT_MOBY ? f.shot.hit_slot : -1,
-                          victim != 0 ? m.read<std::int16_t>(victim + OMNI_MOBY_OCLASS) : -1, length(from_hero));
-            s_mod->info(line);
+                          victim != 0 ? peek<std::int16_t>(victim + OMNI_MOBY_OCLASS) : -1, length(from_hero));
+            game::mod().info(line);
         }
         if (!(s_infinite && s_infinite_on && recycle(f))) {
             let_go(f, !landed);

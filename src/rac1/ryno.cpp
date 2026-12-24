@@ -45,7 +45,7 @@ void say(int missile, const char* whose, gaddr from, gaddr aim, gaddr o) {
     peek3(from, f);
     peek3(o + OMNI_MOBY_POS, p);
     const float dx = p[0] - f[0], dy = p[1] - f[1], dz = p[2] - f[2];
-    const float off = omni_angle_gap(std::atan2(dy, dx), peek<float>(aim + 8)) * 57.29578f;
+    const float off = omni_angle_gap(std::atan2(dy, dx), peek<float>(aim + 8)) * OMNI_DEG_PER_RAD;
     std::snprintf(line, sizeof line, "R.Y.N.O. missile %d, %s: class %#x, %.1f away, %.0f deg round from the view, %s",
                   missile, whose, static_cast<unsigned>(peek<std::uint16_t>(o + OMNI_MOBY_OCLASS)),
                   std::sqrt(dx * dx + dy * dy + dz * dz), off, peek<std::uint8_t>(o + OMNI_MOBY_DRAWN) != 0 ? "on screen" : "off screen");
@@ -91,7 +91,7 @@ void say_aim(gaddr o) {
     } else {
         std::snprintf(line, sizeof line, "R.Y.N.O. aim target: class %#x, %.0f deg off the crosshair (%d in the cone)",
                       static_cast<unsigned>(peek<std::uint16_t>(o + OMNI_MOBY_OCLASS)),
-                      s_cone && s_cone_count > 0 ? s_cone_off[0] * 57.29578f : -1.0f, s_cone ? s_cone_count : -1);
+                      s_cone && s_cone_count > 0 ? s_cone_off[0] * OMNI_DEG_PER_RAD : -1.0f, s_cone ? s_cone_count : -1);
     }
     mod().info(line);
 }
@@ -303,9 +303,9 @@ void trace_mark() {
         if (cam) {
             const float dx = p[0] - view.eye[0], dy = p[1] - view.eye[1], dz = p[2] - view.eye[2];
             const float f = std::atan2(view.forward[1], view.forward[0]);
-            across = -omni_angle_gap(std::atan2(dy, dx), f) * 57.29578f;
+            across = -omni_angle_gap(std::atan2(dy, dx), f) * OMNI_DEG_PER_RAD;
             const float flat = std::sqrt(view.forward[0] * view.forward[0] + view.forward[1] * view.forward[1]);
-            up = (std::atan2(dz, std::sqrt(dx * dx + dy * dy)) - std::atan2(view.forward[2], flat)) * 57.29578f;
+            up = (std::atan2(dz, std::sqrt(dx * dx + dy * dy)) - std::atan2(view.forward[2], flat)) * OMNI_DEG_PER_RAD;
         }
         bool in_cone = false;
         for (int j = 0; j < now && !in_cone; ++j) {
@@ -394,8 +394,7 @@ void after_level_tick() {
         world_markers::Marker m{};
         peek3(o + OMNI_MOBY_POS, m.point);
         const float dx = m.point[0] - eye[0], dy = m.point[1] - eye[1], dz = m.point[2] - eye[2];
-        const float d = std::sqrt(dx * dx + dy * dy + dz * dz) / G1_RYNO_MARKER_SHRINK_DISTANCE;
-        m.scale = std::fabs(G1_MARKER_SIZE - d * G1_MARKER_SHRINK);
+        m.scale = g1_marker_scale(dx, dy, dz, G1_RYNO_MARKER_SHRINK_DISTANCE);
         m.point[2] += lock_cam::aim_height(o);
         m.colour = colour;
         m.picture = G1_RETICLE_RYNO;

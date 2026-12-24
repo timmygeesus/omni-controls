@@ -23,7 +23,6 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetEnvironmentVariableA
 
 #include <algorithm>
 #include <cmath>
-#include <functional>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -56,7 +55,6 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetEnvironmentVariableA
 #include "rac1/key_bindings.h"
 #include "rac1/recorder_link.h"
 #include "rac1/stick_response.h"
-#include "rac1/stick_shape.h"
 #include "rac1/mouse_aim.h"
 #include "rac1/r2_shoot.h"
 #include "rac1/overlay.h"
@@ -68,12 +66,10 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetEnvironmentVariableA
 #include "rac1/skeleton.h"
 #include "rac1/suck_cannon.h"
 #include "rac1/bomb_glove.h"
-#include "rac1/stance_throw.h"
 #include "rac1/gloves.h"
 #include "rac1/lob.h"
 #include "rac1/suck_cone.h"
 #include "rac1/grapple_quiet.h"
-#include "rac1/swingshot.h"
 #include "rac1/camera_style.h"
 #include "rac1/modes.h"
 #include "rac1/strafe_input.h"
@@ -85,6 +81,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetEnvironmentVariableA
 #include "rac1/uya.h"
 #include "rac1/move/wrench.h"
 #include "rac1/developer_link.h"
+#include "rac1/move/angles.h"
 #include "settings_table.h"  // made by tools/make_settings_table.py: the developer settings' values
 
 namespace omni_controls::rac1 {
@@ -94,7 +91,7 @@ namespace {
 using openrac::gaddr;
 namespace hp = openrac::rac1;
 
-// What the launcher settings switched on, read once at load (see "Setting groups" in read_options).
+// What the settings switched on, read by each settings pass (configure; see "Setting groups" in read_options).
 struct Options {
     // Movement
     // (Responsive movement, Jump momentum, Responsive wrench: enhanced_moves.h's Config since 1.2.533.)
@@ -122,8 +119,8 @@ struct Options {
     bool lock_cone = false;               // Debug: the lock-on cone of the item in hand drawn
     bool suck_laser_marker = false;       // Experimental: the Suck Cannon's distance crosshair, where the laser ends (passive camera)
     bool arc_line = false;                // Debug: the lobbing weapons' arcs drawn (Slash)
-    bool suck_infinite = false;           // Debug: infinite Suck Cannon ammo on F9
-    int reticles = 0;           // target reticles: 0 shown, 1 hidden, 2 off
+    bool suck_infinite = false;           // Debug: infinite Suck Cannon ammo on the End key
+    lock_cam::Reticles reticles = lock_cam::Reticles::Shown;  // target reticles (lock_cam.h)
     bool crosshair_targeting = false;  // any weapon's auto-aim on the crosshair's enemy only (the three below)
     bool blaster_crosshair_aim = false;     // ...the Blaster's (Modified Blaster)
     bool devastator_crosshair_aim = false;  // ...the Devastator's (Modified Devastator)
@@ -201,6 +198,7 @@ struct Options {
     bool stick_response = false;  // "Movement stick: modern response": a straight line after a small dead zone (stick_response.h)
     float follow = 0.0f;        // ...its amount, 1 = 100%
     bool sprint = false;        // Stance held while running: faster (Stance not the crouch)
+    bool sprint_shows = false;  // ...and the sprint's body movement: with the speed, or alone (the slider at 0)
     float sprint_speed = 1.10f; // ...by this much (1.10 = 10% faster)
     // The game's camera handling: OMNI_CAMERA_UYA (Camera type Responsive Classic, and under the mod's cameras) or
     // OMNI_CAMERA_RAC1 (Classic) (move/camera.h)
@@ -218,7 +216,6 @@ struct Options {
     // Which shared hook points the movement needs (extras.cpp may use them as well)
     bool hook_update = false;
     bool hook_velocity = false;
-    bool hook_pad = false;
 };
 
 // One word changed for a single tick (a hero value the transitions read, or a camera value), with
@@ -473,11 +470,10 @@ float camera_yaw() {
 
 // Ratchet is under the player's control on foot: a level with his moby, no cutscene, no vehicle.
 bool playing() {
-    const bool hero_exists = g_mod->loaded_level() >= 0 && peek<std::uint32_t>(hero_at(OMNI_HERO_MOBY)) != 0;
-    if (!hero_exists) {
+    if (!game::hero_in_level()) {
         return false;
     }
-    const bool cutscene = peek<int32_t>(level_at(g_disc->cinematic_mode)) != 0;
+    const bool cutscene = game::in_scene();
     const bool vehicle = peek<std::uint8_t>(hero_at(OMNI_HERO_VEHICLE_MODE)) != 0;
     return !cutscene && !vehicle;
 }
@@ -539,6 +535,12 @@ bool strafe_lets_game_move() {
     return st == G1_STATE_PACK_LONG_JUMP || st == G1_STATE_PACK_JUMP || control_mode() == G1_MODE_HURT;
 }
 
+// The game's camera now (the follow camera's kind), or -1 with none.
+int game_camera_kind() {
+    const gaddr cam = peek<std::uint32_t>(level_at(g_disc->follow_cam));
+    return valid(cam) ? peek<int16_t>(cam + OMNI_CAMERA_KIND) : -1;
+}
+
 // 3. The blocks may work now, whatever asks for them: under the player's control on foot (or being
 // knocked back by a hit), not in the game's own strafe-like state 0x81, the Active Camera (Vanilla) in use, and
 // the gravity allowing it.
@@ -546,8 +548,7 @@ bool modes_can_work() {
     if (!on_foot_now()) {
         return false;
     }
-    const gaddr cam = peek<std::uint32_t>(level_at(g_disc->follow_cam));
-    if (!valid(cam) || peek<int16_t>(cam + OMNI_CAMERA_KIND) != 0) {
+    if (game_camera_kind() != 0) {  // (-1: no follow camera)
         return false;
     }
     return omni_gravity_allows_strafe(peek<std::uint8_t>(hero_at(OMNI_HERO_GRAVITY_MODE)), state());
@@ -596,12 +597,6 @@ constexpr ReplacedCamera k_replaced_cameras[] = {
     // end, yaw 180, 17 degrees down (the 1.2.602 log): the mod's camera turns that way.)
     {14, "a level box's fixed-direction view", true, false, {-1, -1}, {-1, -1}, true, &Options::fixed_views, true},
 };
-
-// The game's camera now (the follow camera's kind), or -1 with none.
-int game_camera_kind() {
-    const gaddr cam = peek<std::uint32_t>(level_at(g_disc->follow_cam));
-    return valid(cam) ? peek<int16_t>(cam + OMNI_CAMERA_KIND) : -1;
-}
 
 // The line of a camera of the game's the mod replaces now: "Camera stays on in every move" and the line's own switch on.
 const ReplacedCamera* replaced_camera(int kind) {
@@ -804,9 +799,9 @@ bool firing() {
         return false;
     }
     switch (peek<int32_t>(hero_at(OMNI_HERO_ITEM_ID))) {
-        case 15:
-        case 16:
-        case 21:
+        case G1_ITEM_BLASTER:
+        case G1_ITEM_PYROCITOR:
+        case G1_ITEM_MORPH_O_RAY:
             return true;
         default:
             return false;
@@ -1141,8 +1136,7 @@ CameraStyle g_tuned_cam = k_passive_camera;  // Live camera tuning (Debug): the 
 // In play (on foot or not - Clank's camera turns the same way), set how fast the stick turns the
 // Active Camera (Vanilla) for the rest of this update. `cam` is the camera's moby.
 void set_camera_turn_speed(gaddr cam, float turn_scale) {
-    const bool in_play = g_mod->loaded_level() >= 0 && peek<std::uint32_t>(hero_at(OMNI_HERO_MOBY)) != 0
-                         && peek<int32_t>(level_at(g_disc->cinematic_mode)) == 0;
+    const bool in_play = game::hero_in_level() && !game::in_scene();
     if (!in_play) {
         return;
     }
@@ -1163,7 +1157,7 @@ void set_camera_turn_speed(gaddr cam, float turn_scale) {
     // How fast it really turned last tick (degrees a second; the trace line below), to check the gain gives the speed.
     static float last_yaw = 0.0f;
     const float yaw = peek<float>(level_at(g_disc->game_camera) + OMNI_GAME_CAMERA_YAW);
-    const float turned = std::remainder(yaw - last_yaw, 6.2831853f) * 60.0f / std::fmax(read_tick().fs, 0.1f) * 57.29578f;
+    const float turned = std::remainder(yaw - last_yaw, OMNI_TURN) * 60.0f / std::fmax(read_tick().fs, 0.1f) * OMNI_DEG_PER_RAD;
     last_yaw = yaw;
     if (!(opt.trace && opt.trace_frames)) {
         return;
@@ -1400,6 +1394,15 @@ const std::uint32_t kHeroPadWords[] = {OMNI_PAD_HELD,     OMNI_PAD_PRESSED,     
 
 gaddr analog_at(int button) { return pad_at(OMNI_PAD_ANALOG + 4 * button); }
 
+// A button the mod keeps for itself: taken out of those words and of the press history's newest poll.
+void hide_from_hero(std::uint32_t button) {
+    for (std::uint32_t word : kHeroPadWords) {
+        poke<std::uint32_t>(pad_at(word), without(peek<std::uint32_t>(pad_at(word)), button));
+    }
+    const gaddr newest = ring_buttons(ring_slot(1));
+    poke<std::uint32_t>(newest, without(peek<std::uint32_t>(newest), button));
+}
+
 // "Aiming view" Left/Right: Swap side's button is the mod's in play, hidden from the hero code (so it no
 // longer opens the map: G1_BUTTONS_MAP; the map's other button is untouched). A press while aiming puts
 // Ratchet on the crosshair's other side (side_step slides the view there).
@@ -1417,11 +1420,7 @@ void side_swap_from_pad() {
         }
     }
     hk.swap_held = held;
-    for (std::uint32_t word : kHeroPadWords) {
-        poke<std::uint32_t>(pad_at(word), without(peek<std::uint32_t>(pad_at(word)), button));
-    }
-    const gaddr newest = ring_buttons(ring_slot(1));
-    poke<std::uint32_t>(newest, without(peek<std::uint32_t>(newest), button));
+    hide_from_hero(button);
 }
 
 // Hook: the first pad's report. Undo last tick's pad and camera edits, let the game read the pad,
@@ -1449,11 +1448,7 @@ void on_pad_report(Original original, gaddr pad_address, gaddr report, int32_t s
         return;
     }
 
-    for (std::uint32_t word : kHeroPadWords) {
-        poke<std::uint32_t>(pad_at(word), without(peek<std::uint32_t>(pad_at(word)), opt.buttons.strafe));
-    }
-    const gaddr newest = ring_buttons(ring_slot(1));
-    poke<std::uint32_t>(newest, without(peek<std::uint32_t>(newest), opt.buttons.strafe));
+    hide_from_hero(opt.buttons.strafe);
 
     // Its pressure too, where known (move/pad.h).
     const int pressure = omni_pad_pressure_slot(opt.buttons.strafe);
@@ -1680,7 +1675,7 @@ void after_motion_twist(int st) {
     }
     if (opt.trace && dive) {
         hk.decided += " hips " + std::to_string(std::lround(
-            peek<float>(pose_record(OMNI_POSE_HIPS) + OMNI_POSE_ROT_YAW) * 57.29578f));
+            peek<float>(pose_record(OMNI_POSE_HIPS) + OMNI_POSE_ROT_YAW) * OMNI_DEG_PER_RAD));
     }
 }
 
@@ -1772,9 +1767,7 @@ void grapple_trace(int step) {
     const gaddr at = hero_at(OMNI_HERO_POS);
     const int st = state();
     if (step == 0) {
-        for (int i = 0; i < 3; ++i) {
-            g.game[i] = peek<float>(at + 4 * i);
-        }
+        game::peek3(at, g.game);
         const float m[3] = {g.have_last ? g.game[0] - g.last[0] : 0.0f, g.have_last ? g.game[1] - g.last[1] : 0.0f,
                             g.have_last ? g.game[2] - g.last[2] : 0.0f};
         char buf[400];
@@ -1865,13 +1858,11 @@ bool grapple_hook(float out[3]) {
     if (!valid(vars)) {
         return false;
     }
-    const gaddr hook = peek<std::uint32_t>(vars + 0x14);
+    const gaddr hook = peek<std::uint32_t>(vars + OMNI_SWINGSHOT_HOOK);
     if (!valid(hook)) {
         return false;
     }
-    for (int i = 0; i < 3; ++i) {
-        out[i] = peek<float>(hook + OMNI_MOBY_POS + 4 * i);
-    }
+    game::peek3(hook + OMNI_MOBY_POS, out);
     return std::isfinite(out[0]) && std::isfinite(out[1]) && std::isfinite(out[2]);
 }
 
@@ -2024,10 +2015,10 @@ bool air_strafe_turn_state(int st) {
     switch (st) {
         case G1_STATE_HIGH_JUMP:
         case G1_STATE_PACK_LONG_JUMP:
-        case 0x0C:
-        case 0x11:
-        case 0x1C:
-        case 0x4C:
+        case G1_STATE_UNUSED_JUMP:
+        case G1_STATE_WALL_JUMP:
+        case G1_STATE_LEDGE_JUMP:
+        case G1_STATE_CLANK_LEDGE_JUMP:
             return false;
         default:
             return peek<int32_t>(hero_at(OMNI_HERO_STATE_TIMER)) >= peek<int32_t>(hero_at(OMNI_HERO_TAKEOFF_FRAME));
@@ -2107,7 +2098,7 @@ void on_turn(Original original, int32_t mode, float accel, float damp, float lim
     // Strafing through an item's short states (0x20 the held item's attack, like the Walloper's
     // punch; 0x23 the Bomb Glove's throw and other recoveries): the game locks a heading to the
     // stick and lunges or throws along it, so pulling back turned him round. Use the camera's.
-    if (hk.strafing && (st == 0x20 || st == 0x23)) {
+    if (hk.strafing && (st == 0x20 || st == G1_STATE_STANDING_GLOVE_THROW)) {
         const float cam = camera_yaw();
         if (peek<int32_t>(hero_at(OMNI_HERO_HEADING_LOCKED)) != 0) {
             poke<float>(hero_at(OMNI_HERO_ATTACK_YAW), cam);
@@ -2127,14 +2118,18 @@ void on_turn(Original original, int32_t mode, float accel, float damp, float lim
     original(mode, accel, damp, limit);
 }
 
-// Whether the Stance sprint is on this tick: Stance's movement on (the tag StanceMoves: not backpedalling in
+// Whether he runs with Stance held this tick: Stance's movement on (the tag StanceMoves: not backpedalling in
 // the strafe) while running in state `st`, and not on Magneboots ground (where Stance still crouches). The
-// one test for the sprint: its speed here, its body movement through throw_swing's callback.
-// Strafing he sprints facing ahead.
-bool sprinting(int st) {
-    return opt.sprint && running_state(st) && tags::has(tags::Tag::StanceMoves)
+// one test for the sprint: its speed (sprinting) and its body movement (the tag SprintMoves).
+bool stance_running(int st) {
+    return running_state(st) && tags::has(tags::Tag::StanceMoves)
            && !tags::has(tags::Tag::InQuickSelect) && playing()
            && peek<int16_t>(hero_at(OMNI_HERO_UNK308)) != 1;
+}
+
+// The sprint's speed. Strafing he sprints facing ahead.
+bool sprinting(int st) {
+    return opt.sprint && stance_running(st);
 }
 
 // Hook: the game easing his speed toward a target.
@@ -2307,34 +2302,29 @@ void strafe_camera_requests(Original original, gaddr cam) {
     // State 0x81 also zeroes the three recentre timers.
     const gaddr vars = peek<std::uint32_t>(cam + OMNI_CAMERA_VARS);
     if (valid(vars)) {
-        for (std::uint32_t timer = 0x12; timer <= 0x16; timer += 2) {
+        for (std::uint32_t timer = OMNI_CAMERA_RECENTRE_TIMERS; timer <= OMNI_CAMERA_RECENTRE_TIMERS_END; timer += 2) {
             poke<int16_t>(vars + timer, 0);
         }
     }
     poke<float>(blend, kept_blend);
 }
 
-// Hooks rac1.camera.follow.apply_overrides. It undoes the last update's camera steers, asks for
-// rac1's strafe camera (its state 0x81's) while strafing, then sets the turn speed for the rest of
-// the camera's update.
 // UYA CHANGE (camera setting "uya"): UYA's Active Camera (Vanilla) values (move/camera.h), steered for this update
 // and put back before the next. Before the overrides, the values rac1 reads from then on; after,
 // the drag the overrides wrote, scaled from rac1's to UYA's (its easing back in scales with it).
 bool uya_camera_on() {
-    return opt.camera == OMNI_CAMERA_UYA && g_mod->loaded_level() >= 0
-           && peek<std::uint32_t>(hero_at(OMNI_HERO_MOBY)) != 0
-           && peek<int32_t>(level_at(g_disc->cinematic_mode)) == 0;
+    return opt.camera == OMNI_CAMERA_UYA && game::hero_in_level() && !game::in_scene();
 }
 
 void uya_camera_values() {
     const gaddr in = level_at(g_disc->cam_input), slide = level_at(g_disc->cam_slide);
     cam_edit(in, UYA_CAM_INPUT_STIFFNESS);
-    cam_edit(in + 4, UYA_CAM_INPUT_DAMPING);
-    cam_edit(in + 0x10, UYA_CAM_PITCH_TRACK_STEP);
-    cam_edit(in + 0x14, UYA_CAM_PITCH_RETURN_STEP);
-    cam_edit(in + 0x18, UYA_CAM_PITCH_ANGLE_STEP);
+    cam_edit(in + OMNI_CAM_INPUT_DAMPING, UYA_CAM_INPUT_DAMPING);
+    cam_edit(in + OMNI_CAM_INPUT_PITCH_TRACK, UYA_CAM_PITCH_TRACK_STEP);
+    cam_edit(in + OMNI_CAM_INPUT_PITCH_RETURN, UYA_CAM_PITCH_RETURN_STEP);
+    cam_edit(in + OMNI_CAM_INPUT_PITCH_ANGLE, UYA_CAM_PITCH_ANGLE_STEP);
     cam_edit(slide, UYA_CAM_SLIDE_THRESHOLD);
-    cam_edit(slide + 4, UYA_CAM_SLIDE_SPRING);
+    cam_edit(slide + OMNI_CAM_SLIDE_SPRING, UYA_CAM_SLIDE_SPRING);
 }
 
 void uya_camera_drag() {
@@ -2475,6 +2465,85 @@ private:
     openrac::Mod& m_mod;
 };
 
+// A whole-number setting counted in hundredths, as a share (100 = 1.0), kept within lo..hi first.
+float share_of_100(int value, int lo = 0, int hi = 100) {
+    return static_cast<float>(std::clamp(value, lo, hi)) / 100.0f;
+}
+
+// ==== What each feature needs: one line each (owner, 1.2.161) ====
+// Switches off every feature whose need is off, once read_options has read them all, and sets what comes with a
+// feature. (The three camera answers: whether the Aim camera, one of the mod's cameras, the Modern camera is on.)
+void settle_needs(const extras::Config& extra_cfg, bool& ready_stance, throw_swing::Amounts& pose_amounts,
+                  bool aim_camera_on, bool passive_camera_on, bool modern_camera_on, int follow_percent) {
+    // A feature that only works with something else on says so here, not hidden in the line that reads
+    // its setting. Whose need is off is switched off, in this order (a line may need one above it). To
+    // let a feature work alone later, change its line; nothing else asks.
+    const bool stance_not_crouch = extra_cfg.stance_pack_jump || extra_cfg.stance_combo;  // Crouch "Pack jump" or "Ready"
+    const FeatureNeed needs[] = {
+        {&opt.lock_camera, &aim_camera_on},              // Crosshairs: the Aim camera (owner, 1.2.307)
+        {&opt.blaster_crosshair_aim, &aim_camera_on},    // the modified guns' auto-aim on the crosshair's enemy: the Aim camera
+        {&opt.devastator_crosshair_aim, &aim_camera_on},
+        {&opt.suck_crosshair_aim, &aim_camera_on},
+        {&opt.target_objects, &aim_camera_on},           // Target crates and buttons: the Aim camera
+        {&opt.suck_pull_aim, &aim_camera_on},            // the Suck Cannon pulls where the camera looks: the Aim camera
+        {&opt.shot_ball, &opt.suck_straight},          // Suck Cannon shot ball (Debug): the Modified Suck Cannon
+        {&opt.bomb_glove, &aim_camera_on},               // Modified Bomb Glove: the Aim camera
+        {&opt.bomb_glove_crosshair, &opt.bomb_glove},  // Bomb Glove aim "Crosshair": the Modified Bomb Glove
+        {&opt.glove_passive_camera, &aim_camera_on},         // Glove aiming: the Aim camera
+        {&opt.suck_infinite, &opt.suck_straight},      // Infinite Suck Cannon ammo (Debug): the Modified Suck Cannon
+        {&opt.suck_laser_marker, &aim_camera_on},        // Suck Cannon range crosshair: the Aim camera
+        {&opt.mouse_aim, &passive_camera_on},                // the mouse turns the passive camera: the passive camera
+        {&opt.side_view, &aim_camera_on},                // Aim view Left/Right: the Aim camera...
+        {&opt.side_view, &opt.strafe_on},                    // ...and aiming, which comes with strafing mode
+        {&opt.aim_close, &aim_camera_on},                // Aim distance Close: the same
+        {&opt.aim_close, &opt.strafe_on},
+        {&opt.pitch_distance, &modern_camera_on},           // Camera distance by angle: the Modern camera
+        {&opt.settle, &modern_camera_on},                   // the camera's angle settles back (built in): the Modern camera
+        {&opt.floor_follow, &modern_camera_on},             // Camera follows the ground under him: the same
+        {&opt.glide_look, &modern_camera_on},               // Camera looks down while gliding: the same
+        {&opt.smooth_height, &passive_camera_on},            // Camera height moves smoothly: the mod's camera
+        {&opt.soft_walls, &passive_camera_on},               // Camera eases round walls: the same
+        {&opt.grapple_fire_pose, &opt.grapple_momentum},     // Grapple fire pose: Grapple lets him move until the pull
+        {&opt.every_move, &passive_camera_on},               // Camera stays on in every move: the same
+        {&opt.shot_glide, &passive_camera_on},               // Smooth missile camera: the same
+        {&opt.shot_along, &passive_camera_on},               // Visibomb fires where the camera looks: the same
+        {&opt.away_back, &passive_camera_on},                // Camera back after the vendor: the same
+        {&opt.game_back, &passive_camera_on},                // Smooth return from the game's cameras: the same
+        {&opt.move_helpers, &passive_camera_on},             // Camera helpers by his move: the same
+        {&opt.fixed_views, &opt.every_move},                 // Camera stays on in fixed-direction views: Always-on camera
+        {&opt.wall_jump_follow, &passive_camera_on},        // Camera follows wall jumps: one of the mod's cameras
+        {&opt.follow_on, &modern_camera_on},                // Camera follows his running: the Modern camera
+        {&opt.stretch, &modern_camera_on},                  // Camera distance stretches with his running: the Modern camera
+        {&opt.explore_framing, &passive_camera_on},          // Camera sits closer when not aiming: the same
+        {&opt.camera_tuning, &passive_camera_on},            // Live camera tuning (Debug): the passive camera
+        {&opt.ryno_marks, &opt.markers_on_enemies},         // Modified R.Y.N.O.'s marks: the game's own marker drawn as the marks are (else it sits beside)
+        {&opt.ryno_hold, &opt.ryno_marks},                  // ...its lock-on when you fire: its marks
+        {&opt.ryno_beep, &opt.ryno_marks},                  // ...its marker beep: its marks
+        {&opt.keeps_target, &opt.devastator_crosshair_aim}, // a Devastator missile keeps its target: the homing rule's green marker...
+        {&opt.keeps_target, &opt.strafe_on},                // ...which is strafing's
+        {&ready_stance, &stance_not_crouch},               // Stance pose: Stance not the crouch
+        {&opt.sprint, &stance_not_crouch},                 // Stance sprint: Stance not the crouch
+    };
+    for (const FeatureNeed& n : needs) {
+        *n.on = *n.on && *n.needs;
+    }
+    if (!aim_camera_on) {  // the lock-on cones (numbers): the Aim camera
+        opt.mouse_cone = 0.0f;
+        opt.pad_cone = 0.0f;
+    }
+    // Any weapon's auto-aim on the crosshair's enemy (the target picks, the summary).
+    opt.crosshair_targeting = opt.blaster_crosshair_aim || opt.devastator_crosshair_aim || opt.suck_crosshair_aim;
+    opt.arc_line = opt.arc_line && (opt.suck_straight || opt.bomb_glove);  // Arc lines (Debug): a lobbing weapon's
+    opt.follow = opt.follow_on ? static_cast<float>(follow_percent) / 100.0f : 0.0f;
+
+    // What comes with a feature, once its needs are settled.
+    opt.mods_camera = passive_camera_on;      // the passive camera itself
+    opt.one_camera = passive_camera_on;    // was "one_camera": written into the game's own camera
+    // The sprint's body movement: whenever he sprints; with no speed boost, the Sprint animation is the Ready pose running.
+    opt.sprint_shows = opt.sprint || (ready_stance && pose_amounts.sprint_clip);
+    pose_amounts.sprint = opt.sprint_shows;
+}
+
 void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_moves::Config& moves_cfg,
                   bool& throw_swing, bool& ready_stance, throw_swing::Amounts& pose_amounts) {
     const SettingReader mod{game_mod};
@@ -2567,11 +2636,11 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
     // Blaster's, R.Y.N.O.'s and gold Devastator's target picks find nothing; Devastator missiles
     // lose theirs)
     const std::string reticles = mod.setting<std::string>("target_reticles");
-    opt.reticles = 0;
+    opt.reticles = lock_cam::Reticles::Shown;
     if (reticles == "hidden") {
-        opt.reticles = 1;
+        opt.reticles = lock_cam::Reticles::Hidden;
     } else if (reticles == "off") {
-        opt.reticles = 2;
+        opt.reticles = lock_cam::Reticles::Off;
     }
     // The modified weapons (owner 1.2.527): one setting each holds all of that weapon's behaviour (crosshairs and
     // reticles are their own settings). Each modified gun's auto-aim takes only the enemy the crosshair is on, in the
@@ -2592,8 +2661,8 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
     // "Target crates and buttons" (target_objects, owner 1.2.509): lock_cam.cpp live_target.
     opt.target_objects = mod.setting<bool>("target_objects");
     // "Crosshair opacity (%)" and "Reticle opacity (%)" (owner 1.2.519), 0-100: world_markers::queue_opacity.
-    opt.crosshair_opacity = std::fmin(std::fmax(static_cast<float>(mod.setting<int>("crosshair_opacity")), 0.0f), 100.0f) / 100.0f;
-    opt.reticle_opacity = std::fmin(std::fmax(static_cast<float>(mod.setting<int>("reticle_opacity")), 0.0f), 100.0f) / 100.0f;
+    opt.crosshair_opacity = share_of_100(mod.setting<int>("crosshair_opacity"));
+    opt.reticle_opacity = share_of_100(mod.setting<int>("reticle_opacity"));
     // "Fallback crosshair" (fallback_crosshair, owner 1.2.548): the weapons the game gives no crosshair whose line says
     // so (G1_CROSSHAIR_FALLBACK, data/weapons.h) show the chosen weapon's, or none (off). A picture only. (On/off until
     // 1.2.585, the wrench throw's: a saved on/off is of the wrong type now, so OpenRAC gives the default.)
@@ -2602,7 +2671,7 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
     // reach; owner 1.2.584), 0-100, 100 off: the crosshair's share of its opacity while the weapon has 0 ammo
     // (data/weapons.h, the faint crosshair rule; crosshair.cpp). Looks only.
     opt.faint_opacity
-        = std::fmin(std::fmax(static_cast<float>(mod.setting<int>("crosshair_out_of_reach_opacity")), 0.0f), 100.0f) / 100.0f;
+        = share_of_100(mod.setting<int>("crosshair_out_of_reach_opacity"));
     // "Modified Suck Cannon" (modified_suck_cannon, owner 1.2.193): its fired enemies ride the mod's own
     // shot, which bursts where it lands (suck_cannon.cpp). Off (or where suck_cannon::load can't run, NTSC): the game's own
     // Suck Cannon, and no Suck Cannon hook. The Suck Cannon settings below need it (the needs table).
@@ -2616,11 +2685,12 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
     opt.suck_face_camera = opt.suck_straight && mod.setting<bool>("suck_cannon_face_camera");
     opt.suck_pull_aim = opt.suck_straight && mod.setting<bool>("suck_cannon_pull_aim");
     opt.suck_shot.arc = mod.setting<bool>("suck_cannon_arc");
-    opt.suck_shot.speed = static_cast<float>(std::clamp(mod.setting<int>("suck_cannon_speed"), 50, 200)) / 100.0f;
+    opt.suck_shot.speed = share_of_100(mod.setting<int>("suck_cannon_speed"), 50, 200);
     opt.suck_shot.range_burst = mod.setting<bool>("suck_cannon_range_burst");
     opt.suck_shot.direct_hit = mod.setting<bool>("suck_cannon_direct_hit");
     opt.suck_shot.fired_pose = mod.setting<bool>("suck_cannon_fired_pose");
     opt.suck_shot.spin = static_cast<float>(std::clamp(mod.setting<int>("suck_cannon_spin_speed"), 0, 8));
+    opt.suck_shot.spin_way = suck_cannon::spin_way_of(mod.setting<std::string>("suck_cannon_spin_way"));
     // "Modified Bomb Glove" (modified_bomb_glove, owner 1.2.207; 1.2.202-1.2.206 two settings): in the passive
     // camera the glove throws where the screen's middle points, snaps to a near enemy, and draws its arc line. Its
     // aim, "Bomb Glove: aim" (bomb_glove_aim: floor / crosshair; docs-archive/BOMB-GLOVE-MODES.md).
@@ -2657,7 +2727,7 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
     // 1.2.364: 100% not aiming = Rift Apart's speeds). 0 (never a choice: the sliders start at 25) means not
     // given, as from the test host: 100.
     const auto stick_speed = [](int v) {
-        return v <= 0 ? 1.0f : static_cast<float>(std::clamp(v, 25, 200)) / 100.0f;
+        return v <= 0 ? 1.0f : share_of_100(v, 25, 200);
     };
     opt.look_speed = stick_speed(mod.setting<int>("camera_speed"));
     opt.aim_speed = stick_speed(mod.setting<int>("aim_speed"));
@@ -2776,37 +2846,40 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
 
     // Its parts, and the everyday face (developer settings since 1.2.528; built in 1.2.527): each 0 to 100 percent,
     // how far that part goes toward the full crouch.
-    auto percent = [](int value) { return static_cast<float>(std::clamp(value, 0, 100)) / 100.0f; };
-    pose_amounts.stationary_crouch = percent(mod.setting<int>("r1_stationary_crouch"));
-    pose_amounts.body = percent(mod.setting<int>("r1_crouch_body"));
-    pose_amounts.left_arm = percent(mod.setting<int>("r1_crouch_left_arm"));
-    pose_amounts.right_arm = percent(mod.setting<int>("r1_crouch_right_arm"));
-    pose_amounts.head_follow = percent(mod.setting<int>("r1_crouch_head_follow"));
-    pose_amounts.ears = percent(mod.setting<int>("r1_crouch_ears"));
-    pose_amounts.ears_perk = percent(mod.setting<int>("r1_crouch_ears_perk"));
-    pose_amounts.face = percent(mod.setting<int>("r1_crouch_face"));
-    pose_amounts.legs = percent(mod.setting<int>("r1_crouch_legs"));
-    pose_amounts.everyday_face = percent(mod.setting<int>("everyday_face"));
+    pose_amounts.stationary_crouch = share_of_100(mod.setting<int>("r1_stationary_crouch"));
+    pose_amounts.body = share_of_100(mod.setting<int>("r1_crouch_body"));
+    pose_amounts.left_arm = share_of_100(mod.setting<int>("r1_crouch_left_arm"));
+    pose_amounts.right_arm = share_of_100(mod.setting<int>("r1_crouch_right_arm"));
+    pose_amounts.head_follow = share_of_100(mod.setting<int>("r1_crouch_head_follow"));
+    pose_amounts.ears = share_of_100(mod.setting<int>("r1_crouch_ears"));
+    pose_amounts.ears_perk = share_of_100(mod.setting<int>("r1_crouch_ears_perk"));
+    pose_amounts.face = share_of_100(mod.setting<int>("r1_crouch_face"));
+    pose_amounts.legs = share_of_100(mod.setting<int>("r1_crouch_legs"));
+    pose_amounts.everyday_face = share_of_100(mod.setting<int>("everyday_face"));
 
     // "Ready sprint" (r1_sprint; "Stance sprint" until 1.2.538; owner 1.2.527: no longer testing): his run while Stance is held becomes a speed
     // boost; needs Stance not to be the crouch. "Sprint speed (%)" (stance_sprint_speed, owner 1.2.529): 0 to 100 of
     // the most, kSprintMost percent faster than his run (100 = 20% faster, 50 = 10%). (r1_sprint_speed until 1.2.528:
     // 0 to 100 percent faster; a new key so an old saved value isn't read on the new scale.)
     constexpr int kSprintMost = 20;
-    // 0 is off: no sprint at all (1.2.599, owner; its own switch r1_sprint until then).
+    // 0 is no speed boost (1.2.599, owner; its own switch r1_sprint until then); the Ready pose's Sprint animation still
+    // plays (1.2.624, owner: sprint_shows, below).
     const int sprint_percent = std::clamp(mod.setting<int>("stance_sprint_speed"), 0, 100);
     opt.sprint = sprint_percent > 0;
     opt.sprint_speed = 1.0f + static_cast<float>(sprint_percent * kSprintMost) / 10000.0f;
+    // "Ready sprint: Sprint animation" (sprint_animation, 1.2.623): the sprint plays the Sprint animation (sprint_clip.h) in
+    // step with his run. Off: his run changed by the numbers below, as until 1.2.622.
+    pose_amounts.sprint_clip = mod.setting<bool>("sprint_animation");
     // His running movement while sprinting (developer settings since 1.2.528; built in 1.2.527): arm swing and chest
     // twist 0 to 200 (100 = his own), each arm toward the ice skate's wide stance 0 to 100.
-    pose_amounts.arm_swing = static_cast<float>(std::clamp(mod.setting<int>("r1_sprint_arm_swing"), 0, 200)) / 100.0f;
-    pose_amounts.chest_twist = static_cast<float>(std::clamp(mod.setting<int>("r1_sprint_chest_twist"), 0, 200)) / 100.0f;
-    pose_amounts.skate_left = percent(mod.setting<int>("r1_sprint_skate_left_arm"));
-    pose_amounts.skate_right = percent(mod.setting<int>("r1_sprint_skate_right_arm"));
+    pose_amounts.arm_swing = share_of_100(mod.setting<int>("r1_sprint_arm_swing"), 0, 200);
+    pose_amounts.chest_twist = share_of_100(mod.setting<int>("r1_sprint_chest_twist"), 0, 200);
+    pose_amounts.skate_left = share_of_100(mod.setting<int>("r1_sprint_skate_left_arm"));
+    pose_amounts.skate_right = share_of_100(mod.setting<int>("r1_sprint_skate_right_arm"));
 
     // The Stance + Wrench throw's catch speed, standing (the game's crouch throw, extras.cpp) or moving
     // (throw_swing.cpp), 100 its own speed to 300 (a developer setting since 1.2.528; built in 1.2.527).
-    extra_cfg.catch_speed = static_cast<float>(std::clamp(mod.setting<int>("r1_throw_catch_speed"), 100, 300)) / 100.0f;
+    extra_cfg.catch_speed = share_of_100(mod.setting<int>("r1_throw_catch_speed"), 100, 300);
     pose_amounts.catch_speed = extra_cfg.catch_speed;
 
     // The weapon demo idles (testing): standing still with such a weapon, its pause menu demo plays
@@ -2843,7 +2916,7 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
     // "Arc lines (Slash)" (arc_lines, Debug, owner 1.2.210): the arc a shot or throw would fly, for every lobbing
     // weapon (suck_cannon.cpp, bomb_glove.cpp); Slash shows and hides them all (lob::load_arc_key).
     opt.arc_line = mod.setting<bool>("arc_lines");
-    // "Infinite Suck Cannon ammo (F9)" (suck_infinite_ammo, Debug, for testing): fired enemies go back into the gun.
+    // "Infinite Suck Cannon ammo (End)" (suck_infinite_ammo, Debug, for testing): fired enemies go back into the gun.
     opt.suck_infinite = mod.setting<bool>("suck_infinite_ammo");
 
     // Debug: "trace", "trace_frames", or OPENRAC_UYA_MOVEMENT_TRACE
@@ -2856,72 +2929,7 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
     extra_cfg.trace = opt.trace;
     moves_cfg.trace = opt.trace;
 
-    // ==== What each feature needs: one line each (owner, 1.2.161) ====
-    // A feature that only works with something else on says so here, not hidden in the line that reads
-    // its setting. Whose need is off is switched off, in this order (a line may need one above it). To
-    // let a feature work alone later, change its line; nothing else asks.
-    const bool stance_not_crouch = extra_cfg.stance_pack_jump || extra_cfg.stance_combo;  // Crouch "Pack jump" or "Ready"
-    const FeatureNeed needs[] = {
-        {&opt.lock_camera, &aim_camera_on},              // Crosshairs: the Aim camera (owner, 1.2.307)
-        {&opt.blaster_crosshair_aim, &aim_camera_on},    // the modified guns' auto-aim on the crosshair's enemy: the Aim camera
-        {&opt.devastator_crosshair_aim, &aim_camera_on},
-        {&opt.suck_crosshair_aim, &aim_camera_on},
-        {&opt.target_objects, &aim_camera_on},           // Target crates and buttons: the Aim camera
-        {&opt.suck_pull_aim, &aim_camera_on},            // the Suck Cannon pulls where the camera looks: the Aim camera
-        {&opt.shot_ball, &opt.suck_straight},          // Suck Cannon shot ball (Debug): the Modified Suck Cannon
-        {&opt.bomb_glove, &aim_camera_on},               // Modified Bomb Glove: the Aim camera
-        {&opt.bomb_glove_crosshair, &opt.bomb_glove},  // Bomb Glove aim "Crosshair": the Modified Bomb Glove
-        {&opt.glove_passive_camera, &aim_camera_on},         // Glove aiming: the Aim camera
-        {&opt.suck_infinite, &opt.suck_straight},      // Infinite Suck Cannon ammo (Debug): the Modified Suck Cannon
-        {&opt.suck_laser_marker, &aim_camera_on},        // Suck Cannon range crosshair: the Aim camera
-        {&opt.mouse_aim, &passive_camera_on},                // the mouse turns the passive camera: the passive camera
-        {&opt.side_view, &aim_camera_on},                // Aim view Left/Right: the Aim camera...
-        {&opt.side_view, &opt.strafe_on},                    // ...and aiming, which comes with strafing mode
-        {&opt.aim_close, &aim_camera_on},                // Aim distance Close: the same
-        {&opt.aim_close, &opt.strafe_on},
-        {&opt.pitch_distance, &modern_camera_on},           // Camera distance by angle: the Modern camera
-        {&opt.settle, &modern_camera_on},                   // the camera's angle settles back (built in): the Modern camera
-        {&opt.floor_follow, &modern_camera_on},             // Camera follows the ground under him: the same
-        {&opt.glide_look, &modern_camera_on},               // Camera looks down while gliding: the same
-        {&opt.smooth_height, &passive_camera_on},            // Camera height moves smoothly: the mod's camera
-        {&opt.soft_walls, &passive_camera_on},               // Camera eases round walls: the same
-        {&opt.grapple_fire_pose, &opt.grapple_momentum},     // Grapple fire pose: Grapple lets him move until the pull
-        {&opt.every_move, &passive_camera_on},               // Camera stays on in every move: the same
-        {&opt.shot_glide, &passive_camera_on},               // Smooth missile camera: the same
-        {&opt.shot_along, &passive_camera_on},               // Visibomb fires where the camera looks: the same
-        {&opt.away_back, &passive_camera_on},                // Camera back after the vendor: the same
-        {&opt.game_back, &passive_camera_on},                // Smooth return from the game's cameras: the same
-        {&opt.move_helpers, &passive_camera_on},             // Camera helpers by his move: the same
-        {&opt.fixed_views, &opt.every_move},                 // Camera stays on in fixed-direction views: Always-on camera
-        {&opt.wall_jump_follow, &passive_camera_on},        // Camera follows wall jumps: one of the mod's cameras
-        {&opt.follow_on, &modern_camera_on},                // Camera follows his running: the Modern camera
-        {&opt.stretch, &modern_camera_on},                  // Camera distance stretches with his running: the Modern camera
-        {&opt.explore_framing, &passive_camera_on},          // Camera sits closer when not aiming: the same
-        {&opt.camera_tuning, &passive_camera_on},            // Live camera tuning (Debug): the passive camera
-        {&opt.ryno_marks, &opt.markers_on_enemies},         // Modified R.Y.N.O.'s marks: the game's own marker drawn as the marks are (else it sits beside)
-        {&opt.ryno_hold, &opt.ryno_marks},                  // ...its lock-on when you fire: its marks
-        {&opt.ryno_beep, &opt.ryno_marks},                  // ...its marker beep: its marks
-        {&opt.keeps_target, &opt.devastator_crosshair_aim}, // a Devastator missile keeps its target: the homing rule's green marker...
-        {&opt.keeps_target, &opt.strafe_on},                // ...which is strafing's
-        {&ready_stance, &stance_not_crouch},               // Stance pose: Stance not the crouch
-        {&opt.sprint, &stance_not_crouch},                 // Stance sprint: Stance not the crouch
-    };
-    for (const FeatureNeed& n : needs) {
-        *n.on = *n.on && *n.needs;
-    }
-    if (!aim_camera_on) {  // the lock-on cones (numbers): the Aim camera
-        opt.mouse_cone = 0.0f;
-        opt.pad_cone = 0.0f;
-    }
-    // Any weapon's auto-aim on the crosshair's enemy (the target picks, the summary).
-    opt.crosshair_targeting = opt.blaster_crosshair_aim || opt.devastator_crosshair_aim || opt.suck_crosshair_aim;
-    opt.arc_line = opt.arc_line && (opt.suck_straight || opt.bomb_glove);  // Arc lines (Debug): a lobbing weapon's
-    opt.follow = opt.follow_on ? static_cast<float>(follow_percent) / 100.0f : 0.0f;
-
-    // What comes with a feature, once its needs are settled.
-    opt.mods_camera = passive_camera_on;      // the passive camera itself
-    opt.one_camera = passive_camera_on;    // was "one_camera": written into the game's own camera
-    pose_amounts.sprint = opt.sprint;
+    settle_needs(extra_cfg, ready_stance, pose_amounts, aim_camera_on, passive_camera_on, modern_camera_on, follow_percent);
 }
 
 // ==== end of the setting groups ====
@@ -2950,8 +2958,6 @@ struct Wants {
     bool turn = false;      // Hero_TurnToHeading
     bool planar = false;    // Hero_SetPlanarVelocity
     bool approach = false;  // Hero_ApproachSpeed
-    bool pad = false;       // Pad_ProcessReport
-    bool follow = false;    // FollowCamera_ApplyOverrides
     Picks picks = Picks::Game;
 };
 Wants g_want;
@@ -2998,7 +3004,7 @@ constexpr const char* kRecorderFields =
 // view 1 = the mod's camera (the passive camera), 0 = the game's own; follow in degrees a second;
 // move and look = the sticks as the game read them (pad +0x108, +0x100; forward = y below 0).
 std::string recorder_fields() {
-    constexpr float deg = 57.29578f;
+    constexpr float to_degrees = OMNI_DEG_PER_RAD;  // radians x this = degrees
     const float fs = read_tick().fs;
     const float per_second = fs > 0.0f ? 60.0f / fs : 0.0f;
     openrac_camera view{};
@@ -3012,8 +3018,8 @@ std::string recorder_fields() {
     const float hz = peek<float>(hero_at(OMNI_HERO_POS + 8));
     float yaw = 0.0f, pitch = 0.0f, across = 0.0f, up = 0.0f;
     if (have) {
-        yaw = std::atan2(view.forward[1], view.forward[0]) * deg;
-        pitch = pitch_of(view.forward[2]) * deg;
+        yaw = std::atan2(view.forward[1], view.forward[0]) * to_degrees;
+        pitch = pitch_of(view.forward[2]) * to_degrees;
         across = std::hypot(view.eye[0] - hx, view.eye[1] - hy);
         up = view.eye[2] - hz;
     }
@@ -3023,10 +3029,10 @@ std::string recorder_fields() {
         "%.3f,%d,%d,%d,%.3f,%.3f,%.3f,%.2f,%.3f,%.3f,%.3f,%d,%.3f,%.3f,%.3f,%.2f,%.2f,%.3f,%.3f,%d,%.1f,%.3f,%.2f,"
         "%.3f,%.3f,%.3f,%.3f,%u,%.3f,%.3f,%d,%.3f",
         fs, g_mod->loaded_level(), peek<int32_t>(hero_at(OMNI_HERO_STATE)), peek<int32_t>(hero_at(OMNI_HERO_CONTROL_MODE)),
-        hx, hy, hz, peek<float>(hero_at(OMNI_HERO_FACING)) * deg, peek<float>(hero_at(OMNI_HERO_VELOCITY)) * per_second,
+        hx, hy, hz, peek<float>(hero_at(OMNI_HERO_FACING)) * to_degrees, peek<float>(hero_at(OMNI_HERO_VELOCITY)) * per_second,
         peek<float>(hero_at(OMNI_HERO_VELOCITY + 4)) * per_second, peek<float>(hero_at(OMNI_HERO_VELOCITY + 8)) * per_second,
         hk.mods_view_shown ? 1 : 0, view.eye[0], view.eye[1], view.eye[2], yaw, pitch, across, up, in_aiming() ? 1 : 0,
-        hk.follow_rate * deg, hk.settle_help, hk.cam_idle, peek<float>(pad_at(OMNI_PAD_MOVE_STICK)),
+        hk.follow_rate * to_degrees, hk.settle_help, hk.cam_idle, peek<float>(pad_at(OMNI_PAD_MOVE_STICK)),
         peek<float>(pad_at(OMNI_PAD_MOVE_STICK + 4)), peek<float>(pad_at(OMNI_PAD_ANALOG)),
         peek<float>(pad_at(OMNI_PAD_ANALOG + 4)), peek<std::uint32_t>(pad_at(OMNI_PAD_HELD)),
         hk.free_distance, hk.wall_room, hk.wall_hit ? 1 : 0, hk.wall_distance);
@@ -3038,34 +3044,34 @@ std::string recorder_fields() {
 void load_camera_tuning(openrac::Mod& mod) {
     g_tuned_cam = *g_cam;
     g_cam = &g_tuned_cam;
-    constexpr float deg = 0.01745329f;
+    constexpr float a_degree = 0.01745329f;  // a degree in radians, as camera.txt has always counted it
     CameraStyle& c = g_tuned_cam;
     camera_tuning::add("camera_speed", &opt.look_speed, 0.01f, "% how fast the stick turns the camera when not aiming");
     camera_tuning::add("aiming_speed", &opt.aim_speed, 0.01f, "% ...while aiming");
-    camera_tuning::add("look_turn", &c.look_turn_top, deg, "degrees a second the stick turns it sideways when not aiming, at 100%");
-    camera_tuning::add("look_tilt", &c.look_tilt_top, deg, "degrees a second the stick tilts it up and down when not aiming, at 100%");
+    camera_tuning::add("look_turn", &c.look_turn_top, a_degree, "degrees a second the stick turns it sideways when not aiming, at 100%");
+    camera_tuning::add("look_tilt", &c.look_tilt_top, a_degree, "degrees a second the stick tilts it up and down when not aiming, at 100%");
     camera_tuning::add("look_turn_time", &c.look_turn_time, 1.0f, "seconds the stick takes to get up to full speed when not aiming");
-    camera_tuning::add("look_up_most", &c.look_tilt_up, deg, "degrees it looks up at most when not aiming");
-    camera_tuning::add("look_down_most", &c.look_tilt_down, deg, "degrees it looks down at most when not aiming (negative)");
-    camera_tuning::add("look_limit_ease", &c.look_limit_ease, deg, "degrees before each end where it slows down");
+    camera_tuning::add("look_up_most", &c.look_tilt_up, a_degree, "degrees it looks up at most when not aiming");
+    camera_tuning::add("look_down_most", &c.look_tilt_down, a_degree, "degrees it looks down at most when not aiming (negative)");
+    camera_tuning::add("look_limit_ease", &c.look_limit_ease, a_degree, "degrees before each end where it slows down");
     camera_tuning::add("look_axis_snap", &c.look_axis_snap, 1.0f, "a push's other axis counts only when at least this share of the main one");
     camera_tuning::add("follow", &opt.follow, 0.01f, "% how strongly the camera follows his running (100 = Rift Apart's, 0 = off)");
-    camera_tuning::add("follow_top", &c.follow_top, deg, "degrees a second it turns at most, running sideways");
-    camera_tuning::add("follow_ramp", &c.follow_ramp, deg, "degrees a second it speeds up by, each second");
+    camera_tuning::add("follow_top", &c.follow_top, a_degree, "degrees a second it turns at most, running sideways");
+    camera_tuning::add("follow_ramp", &c.follow_ramp, a_degree, "degrees a second it speeds up by, each second");
     camera_tuning::add("follow_push", &c.follow_push, 1.0f, "how far the stick must be pushed (0-1) before it follows (less: walking)");
     camera_tuning::add("follow_wait", &c.follow_wait, 1.0f, "seconds after you last touched the camera stick before it follows");
     camera_tuning::add("follow_stop", &c.follow_stop, 1.0f, "seconds it takes to stop from full after letting go of the stick");
-    camera_tuning::add("follow_from", &c.follow_from, deg, "degrees off the camera's way the stick must point before it follows");
-    camera_tuning::add("follow_full", &c.follow_full, deg, "degrees off where it follows fully");
-    camera_tuning::add("follow_fade", &c.follow_fade, deg, "degrees off (toward the camera) where it starts following less");
-    camera_tuning::add("follow_none", &c.follow_none, deg, "degrees off where it stops following");
+    camera_tuning::add("follow_from", &c.follow_from, a_degree, "degrees off the camera's way the stick must point before it follows");
+    camera_tuning::add("follow_full", &c.follow_full, a_degree, "degrees off where it follows fully");
+    camera_tuning::add("follow_fade", &c.follow_fade, a_degree, "degrees off (toward the camera) where it starts following less");
+    camera_tuning::add("follow_none", &c.follow_none, a_degree, "degrees off where it stops following");
     camera_tuning::add("wait", &c.help_wait, 1.0f, "seconds after you last touched the camera before the helpers start");
     camera_tuning::add("settle_moving_for", &c.help_moving_for, 1.0f, "seconds he must have been moving before the angle settles back");
     camera_tuning::add("fade_in", &c.help_fade, 1.0f, "seconds the helpers take to come in");
     camera_tuning::add("fade_out", &c.help_drop, 1.0f, "seconds they take to go when he stops");
-    camera_tuning::add("settle_angle", &c.settle_pitch, -deg, "degrees down the camera settles back to");
+    camera_tuning::add("settle_angle", &c.settle_pitch, -a_degree, "degrees down the camera settles back to");
     camera_tuning::add("settle_time", &c.settle_time, 1.0f, "seconds it takes to settle back");
-    camera_tuning::add("glide_angle", &c.glide_pitch, -deg, "degrees down the camera eases to while he glides");
+    camera_tuning::add("glide_angle", &c.glide_pitch, -a_degree, "degrees down the camera eases to while he glides");
     camera_tuning::add("glide_quick_time", &c.glide_quick_time, 1.0f, "fewest seconds it takes to get there (the pack opened low)");
     camera_tuning::add("glide_half_time", &c.glide_half_time, 1.0f, "seconds each half of the move takes (halfway as he passes the take-off height)");
     camera_tuning::add("glide_height", &c.glide_height, 1.0f, "how high over his feet it looks at in the full glide (lower: he sits higher on screen)");
@@ -3127,433 +3133,221 @@ void provide_tags() {
     tags::provide(Tag::Strafing, [] { return hk.strafing; });
     tags::provide(Tag::Backpedalling, [] { return hk.backpedal; });
     tags::provide(Tag::Sprinting, [] { return sprinting(state()); });
-    // The sprint's body movement: whenever he sprints, but not strafing (on the side-step it rocks
-    // him from side to side).
-    tags::provide(Tag::SprintMoves, [] { return sprinting(state()) && !hk.strafing; });
+    // The sprint's body movement: whenever he runs with Stance held, sped up or not, but not strafing (on the
+    // side-step it rocks him from side to side).
+    tags::provide(Tag::SprintMoves, [] { return opt.sprint_shows && stance_running(state()) && !hk.strafing; });
 }
 
 // The settings pass: reads the settings and hands each feature its values. At the start (connect::first()) it also
 // takes every hook and callback, whatever the settings; it runs again whenever a setting changes while playing
 // (settings_changed), taking nothing then.
-void configure(openrac::Mod& mod) {
-    const bool first = connect::first();
-    opt = Options{};
-    extras::Config extra_cfg;
-    enhanced_moves::Config moves_cfg;
-    bool throw_swing = false;
-    bool ready_stance = false;
-    throw_swing::Amounts pose_amounts;
-    read_options(mod, extra_cfg, moves_cfg, throw_swing, ready_stance, pose_amounts);
-    if (!first) {
-        // The start-only settings keep the start's values (developer-settings.json's start_only; setting_is_live).
-        opt.key_bindings = g_start.key_bindings;
-        opt.recorder_log = g_start.recorder_log;
-        opt.controller_replay = g_start.controller_replay;
-        opt.camera_tuning = g_start.camera_tuning;
+// The end of the level's tick (its camera included), before the picture: the mod's view into the game's camera,
+// hidden or off target markers stripped, the debug drawings, the recorder's line. Taken once, at the start.
+void take_level_hook(openrac::Mod& mod) {
+    g_level_hooked = false;
+    try {
+        mod.hook<hp::Level_UpdatePlay>([](auto original) {
+            if (!g_want.level && !mods_camera_in_use()) {
+                original();
+                return;
+            }
+            original();
+            grapple_trace(0);
+            grapple_trace(1);
+            if (mods_camera_in_use()) {
+                took_off_step();
+                replaced_camera_tick();
+                shot_camera_tick();
+                write_pending_view();
+                handover_log_tick();
+            }
+            water_by_the_view();  // (asks for itself: once more after the view is given back)
+            lock_cam::set_reticle_queue(level_at(g_disc->reticle_queue));
+            lock_cam::after_level_tick();
+            if (opt.suck_straight) {
+                suck_cannon::after_level_tick();
+            }
+            if (opt.ryno_marks) {
+                ryno::after_level_tick();
+            }
+            keeps_target::after_level_tick();  // (always: the Suck Cannon's own shots report whatever the Devastator's setting)
+            // (Always: with its parts off it draws nothing, so markers switched off go at once.)
+            world_markers::after_level_tick();  // after the queue's other readers (above)
+            world_markers::queue_opacity();  // the crosshairs' and reticles' opacity: the queue's last reader
+            {
+                debug_view::Sphere spheres[debug_view::kSphereMax];
+                int n = opt.shot_ball && opt.suck_straight ? suck_cannon::shot_balls(spheres, debug_view::kSphereMax) : 0;
+                n += opt.hit_spheres ? lock_cam::enemy_spheres(spheres + n, debug_view::kSphereMax - n) : 0;
+                debug_view::set_spheres(spheres, n);
+            }
+            {
+                debug_view::Line lines[debug_view::kLineMax];
+                int n = opt.suck_cone ? suck_cone::lines(lines, debug_view::kLineMax) : 0;
+                n += opt.lock_cone ? lock_cam::cone_lines(lines + n, debug_view::kLineMax - n) : 0;
+                n += opt.arc_line && opt.suck_straight ? suck_cannon::arc_lines(lines + n, debug_view::kLineMax - n) : 0;
+                n += opt.arc_line && opt.bomb_glove ? bomb_glove::arc_lines(lines + n, debug_view::kLineMax - n) : 0;
+                debug_view::set_lines(lines, n);
+            }
+            if (opt.recorder_log && recorder_link::logging()) {
+                recorder_link::write(recorder_fields());
+            }
+        });
+        g_level_hooked = true;
+    } catch (const openrac::Error& e) {
+        mod.warn(std::string("one camera and the end-of-tick probe are off: ") + e.what());
+    }
+}
+
+// Around the item update (inside the hero's update, after his matrices): the gun aims at the crosshair in the
+// strafe mode, double-jump-while-firing puts the fire button back, an empty glove's fire press is used up.
+void take_items_hook(openrac::Mod& mod) {
+    mod.hook<hp::Hero_UpdateEquippedItems>([](auto original) {
+        if (!g_want.items) {
+            original();
+            return;
+        }
+        fix_glove_empty_sound::after_transitions();
+        extras::fire_jump_restore();
+        mods_view_this_tick();
+        lock_cam::aim_begin();
+        if (opt.keeps_target) {
+            keeps_target::before_items();
+        }
+        grapple_quiet::before_items();
+        original();
+        if (opt.keeps_target) {
+            keeps_target::after_items();
+        }
+        grapple_quiet::after_items();
+        lock_cam::aim_end();
+    });
+    mod.on_frame([] {
+        if (mods_camera_in_use()) {
+            mods_cam_frame();
+        }
+        if (!opt.mods_camera) {
+            return;
+        }
+        lock_cam::throw_track();
         if (opt.camera_tuning) {
-            g_cam = &g_tuned_cam;  // (read_options put the plain line back)
+            camera_tuning::watch();
         }
-    }
+    });
+}
 
-    const bool strafe = opt.strafe_on;
-    const bool movement = strafe || moves_cfg.running || moves_cfg.air || moves_cfg.wrench;
-    // The Active Camera (Vanilla)'s hook: always, for "Camera speed" (1.2.531; only with "UYA camera" before).
-    const bool camera_turn = true;
-    // The recorder's controller replay first, then the keyboard bindings: their pad callbacks replace
-    // the buttons before every other feature's reads them (the keyboard's stand aside while a replay plays).
-    if (first && opt.camera_tuning) {
-        load_camera_tuning(mod);
-    }
-    if (first && (opt.recorder_log || opt.controller_replay)) {
-        std::string why;
-        if (!recorder_link::load(mod, opt.recorder_log, opt.controller_replay, kRecorderFields, why)) {
-            opt.recorder_log = false;
-            opt.controller_replay = false;
-            mod.warn("Recorder link: off, " + why + ".");
+// The hero's own hooks, the pad's report and the follow camera's overrides. Each passes straight through to the
+// game (or the next mod) when g_want says its settings are off.
+void take_hero_hooks(openrac::Mod& mod) {
+    g_hooks_missing.clear();
+    mod.hook<hp::Hero_UpdateMotionInput>([](auto original) {
+        if (!g_want.motion) {
+            original();
+            fix_glove_empty_sound::before_transitions();  // (it asks its own switch)
+            return;
         }
-    }
-    opt.stick_response = stick_response::load(mod, opt.stick_response, opt.trace);
-    if (first && opt.key_bindings) {
-        std::string why;
-        opt.key_bindings = key_bindings::load(mod, opt.buttons, opt.trace, why);
-        if (!opt.key_bindings) {
-            mod.info("Keyboard and mouse bindings: off, " + why + "; OpenRAC's own keys are used.");
+        if (opt.hook_update) {
+            on_hero_motion(original);
+        } else {
+            original();
         }
-    }
-    // The player's Strafe input, Hold or Toggle: after the keyboard's buttons, before every other reader of it.
-    // Asked by strafing, or by a block on while Strafe is held.
-    opt.strafe_toggle = opt.strafe_toggle && strafe;
-    strafe_input::load(mod, opt.buttons.strafe, opt.strafe_toggle, opt.trace,
-                       opt.strafe_on || opt.modes.movement == modes::OnWhen::StrafeHeld
-                           || opt.modes.camera == modes::OnWhen::StrafeHeld
-                           || opt.modes.aiming == modes::OnWhen::StrafeHeld);
-    opt.mouse_aim = mouse_aim::load(mod, opt.mouse_aim ? opt.mouse_camera_speed : 0, opt.mouse_aim ? opt.mouse_aim_speed : 0);
-    // Swingshot steers with the camera: after the modern response and the keys, so it straightens their stick.
-    enhanced_moves::set(moves_cfg);  // (extras' hooks ask its parts)
-    const bool extra = extras::load(mod, extra_cfg);
-    opt.hook_update = movement;
-    opt.hook_velocity = strafe || moves_cfg.running;
-    opt.hook_pad = strafe || moves_cfg.wrench || opt.r2_shoot || camera_turn;
-
-    r2_shoot::load(opt.r2_shoot, opt.buttons.shoot);
-    fix_hyperstrike_turn::load(opt.pause_classic_hyperstrike_turn);
-    fix_glove_throw_sound::load(opt.fix_double_glove_throw_sound);
-    fix_glove_empty_sound::load(opt.fix_glove_empty_sound);
-    if (first) {
-        lock_cam::load(mod, opt.trace, *g_disc);
-    }
-    suck_cone::load(mod, *g_disc);
-    lock_cam::set_reticles(opt.reticles);
-    lock_cam::set_shot_along_view(opt.shot_along);
-    lock_cam::set_crosshair_targeting(G1_ITEM_BLASTER, opt.blaster_crosshair_aim);
-    lock_cam::set_crosshair_targeting(G1_ITEM_DEVASTATOR, opt.devastator_crosshair_aim);
-    lock_cam::set_crosshair_targeting(G1_ITEM_SUCK_CANNON, opt.suck_crosshair_aim);
-    lock_cam::set_cones(opt.mouse_cone, opt.pad_cone);
-    lock_cam::set_target_objects(opt.target_objects);
-    world_markers::set_opacity(opt.crosshair_opacity, opt.reticle_opacity);
-    world_markers::set_hidden(opt.reticles != 0);
-    lock_cam::set_facing_aim(opt.suck_facing);
-    lock_cam::set_laser_marker(opt.suck_laser_marker);
-    crosshair::load(mod);
-
-    // The weapons' own parts: each takes its hooks at the start whatever its setting, and says whether it is on.
-    std::string suck_why;  // why the Suck Cannon setting is off, for the summary
-    opt.suck_straight = suck_cannon::load(mod, *g_disc, opt.suck_straight, opt.trace, opt.suck_blast, opt.suck_face_camera,
-                                          opt.suck_shot, opt.arc_line, opt.suck_infinite, opt.suck_pull_aim, suck_why);
-    std::string bomb_why;  // why the Bomb Glove setting is off, for the summary
-    opt.bomb_glove = bomb_glove::load(mod, opt.bomb_glove, opt.trace, opt.arc_line, opt.bomb_glove_crosshair, bomb_why);
-    {
-        gloves::Settings gs;
-        gs.at_once = opt.glove_at_once;
-        gs.passive_camera = opt.glove_passive_camera;
-        gs.no_classic_lock = opt.glove_no_classic_lock;
-        gs.modified_bomb = opt.bomb_glove;
-        opt.gloves = gloves::load(mod, gs, opt.trace, bomb_why);
-        if (!opt.gloves) {
-            opt.bomb_glove = false;  // its aim runs in the glove's update
-            opt.glove_at_once = false;
-            opt.glove_passive_camera = false;
-            opt.glove_no_classic_lock = false;
+        mods_view_this_tick();  // the strafe + Square throw is aimed in extras, next
+        extras::after_motion_input();
+        extras::fire_jump_hide();
+        fix_glove_empty_sound::before_transitions();
+    });
+    mod.hook<hp::Hero_AdvanceAnimation>([](auto original) {
+        if (!g_want.advance) {
+            original();
+            return;
         }
+        on_advance_animation(original);
+    });
+    mod.hook<hp::Hero_TurnToHeading>([](auto original, int32_t mode, float accel, float damp, float limit) {
+        if (!g_want.turn) {
+            original(mode, accel, damp, limit);
+            return;
+        }
+        on_turn(original, mode, accel, damp, limit);
+    });
+    mod.hook<hp::Hero_SetPlanarVelocity>([](auto original, float asked) {
+        if (!g_want.planar) {
+            original(asked);
+            return;
+        }
+        const float angle_out = extras::planar_angle(asked);  // landing while strafing
+        if (opt.hook_velocity) {
+            on_planar_velocity(original, angle_out);
+        } else {
+            original(angle_out);
+        }
+    });
+    // Older OpenRAC builds lack this hook point; the rest of the mod still loads.
+    g_approach_hooked = false;
+    try {
+        mod.hook<hp::Hero_ApproachSpeed>([](auto original, float rise, float fall) {
+            if (!g_want.approach) {
+                original(rise, fall);
+                return;
+            }
+            on_approach_speed(original, rise, fall);
+        });
+        g_approach_hooked = true;
+    } catch (const openrac::Error& e) {
+        g_hooks_missing = std::string(" No speed hook, so running speeds stay vanilla (") + e.what() + ").";
     }
-    opt.arc_line = opt.arc_line && (opt.suck_straight || opt.bomb_glove);
-    if (first) {
-        lob::load_arc_key(mod);  // the Slash key: every arc line
-    }
-
-    // After the level's tick (its camera included), before the picture: write the strafe view into the
-    // game's camera, and strip hidden/off target markers.
-    g_want.level = opt.mods_camera || opt.reticles != 0 || opt.suck_straight || opt.hit_spheres
-                   || opt.shot_ball || opt.suck_cone || opt.lock_cone || opt.arc_line || opt.recorder_log
-                   || (opt.lock_camera && opt.crosshair_enemy_colour)  // the green marker rule
-                   || opt.ryno_marks || opt.markers_on_enemies || opt.keeps_target
-                   || opt.crosshair_opacity < 1.0f || opt.reticle_opacity < 1.0f;  // world_markers::queue_opacity
-    if (first) {
-        g_level_hooked = false;
-        try {
-            mod.hook<hp::Level_UpdatePlay>([](auto original) {
-                if (!g_want.level && !mods_camera_in_use()) {
-                    original();
+    // The weapons' target picks. Target reticles off: they find nothing, so shots go along the aim and the
+    // markers drawn on targets go too (drones, the Glove of Doom's agents and the Tesla Claw's arc still find
+    // their own; the R.Y.N.O.'s is ryno.cpp's). Auto-aim on the crosshair's enemy, and the homing rule (only what
+    // gets the green marker, or would with the reticles hidden): the Blaster's pick is the mod's in the passive
+    // camera (lock_cam::crosshair_target), and the gold Devastator's missiles never pick new targets of their own.
+    // The Devastator's lock is set in lock_cam.
+    try {
+        mod.hook<hp::Weapon_Blaster_PickTarget>([](auto original, int32_t ignore, std::uint32_t from,
+                                                   std::uint32_t yaw, std::uint32_t pitch) -> std::uint32_t {
+            if (g_want.picks == Picks::None) {
+                return 0;
+            }
+            gaddr target = 0;
+            if (g_want.picks == Picks::Crosshair && lock_cam::crosshair_target(target)) {
+                return target;
+            }
+            return original(ignore, from, yaw, pitch);
+        });
+        mod.hook<hp::Weapon_GoldDevastator_PickTarget>(
+            [](auto original, std::uint32_t missile, std::uint32_t data, std::uint32_t skip) {
+                if (g_want.picks == Picks::None
+                    || (g_want.picks == Picks::Crosshair && lock_cam::homing_rule_on(G1_ITEM_DEVASTATOR))) {
                     return;
                 }
-                original();
-                grapple_trace(0);
-                grapple_trace(1);
-                if (mods_camera_in_use()) {
-                    took_off_step();
-                    replaced_camera_tick();
-                    shot_camera_tick();
-                    write_pending_view();
-                    handover_log_tick();
-                }
-                water_by_the_view();  // (asks for itself: once more after the view is given back)
-                lock_cam::set_reticle_queue(level_at(g_disc->reticle_queue));
-                lock_cam::after_level_tick();
-                if (opt.suck_straight) {
-                    suck_cannon::after_level_tick();
-                }
-                if (opt.ryno_marks) {
-                    ryno::after_level_tick();
-                }
-                keeps_target::after_level_tick();  // (always: the Suck Cannon's own shots report whatever the Devastator's setting)
-                // (Always: with its parts off it draws nothing, so markers switched off go at once.)
-                world_markers::after_level_tick();  // after the queue's other readers (above)
-                world_markers::queue_opacity();  // the crosshairs' and reticles' opacity: the queue's last reader
-                {
-                    debug_view::Sphere spheres[debug_view::kSphereMax];
-                    int n = opt.shot_ball && opt.suck_straight ? suck_cannon::shot_balls(spheres, debug_view::kSphereMax) : 0;
-                    n += opt.hit_spheres ? lock_cam::enemy_spheres(spheres + n, debug_view::kSphereMax - n) : 0;
-                    debug_view::set_spheres(spheres, n);
-                }
-                {
-                    debug_view::Line lines[debug_view::kLineMax];
-                    int n = opt.suck_cone ? suck_cone::lines(lines, debug_view::kLineMax) : 0;
-                    n += opt.lock_cone ? lock_cam::cone_lines(lines + n, debug_view::kLineMax - n) : 0;
-                    n += opt.arc_line && opt.suck_straight ? suck_cannon::arc_lines(lines + n, debug_view::kLineMax - n) : 0;
-                    n += opt.arc_line && opt.bomb_glove ? bomb_glove::arc_lines(lines + n, debug_view::kLineMax - n) : 0;
-                    debug_view::set_lines(lines, n);
-                }
-                if (opt.recorder_log && recorder_link::logging()) {
-                    recorder_link::write(recorder_fields());
-                }
+                original(missile, data, skip);
             });
-            g_level_hooked = true;
-        } catch (const openrac::Error& e) {
-            mod.warn(std::string("one camera and the end-of-tick probe are off: ") + e.what());
+    } catch (const openrac::Error& e) {
+        g_hooks_missing += std::string(" Target picks: partly unavailable (") + e.what() + ").";
+    }
+    mod.hook<hp::Pad_ProcessReport>([](auto original, gaddr pad_address, gaddr report, int32_t size) {
+        // extras undoes its edits before the poll (always: a part switched off still puts back what it
+        // changed) and reads Stance and the crouch buttons after the strafe took its buttons.
+        const bool first_pad = pad_address == g_disc->pad;
+        if (first_pad) {
+            camera_out_of_play();
+            extras::pad_before();
         }
-    }
-    if (!g_level_hooked) {
-        opt.one_camera = false;
-    }
+        on_pad_report(original, pad_address, report, size);
+        if (first_pad) {
+            extras::pad_after();
+        }
+    });
+    mod.hook<hp::FollowCamera_ApplyOverrides>([](auto original, gaddr cam) {
+        follow_camera_hook(original, cam);
+    });
+}
 
-    // Around the item update (inside the hero's update, after his matrices): the gun aims at the
-    // crosshair in the strafe mode, double-jump-while-firing puts the fire button back, and an empty glove's
-    // fire press is used up (its transitions ran just before).
-    grapple_quiet::set_on(opt.grapple_momentum, opt.trace);
-    g_want.items = opt.strafe_on || moves_cfg.fire_double_jump || extra_cfg.double_jump_throw
-                   || opt.fix_glove_empty_sound || opt.grapple_momentum || opt.suck_facing;
-    if (first) {
-        mod.hook<hp::Hero_UpdateEquippedItems>([](auto original) {
-            if (!g_want.items) {
-                original();
-                return;
-            }
-            fix_glove_empty_sound::after_transitions();
-            extras::fire_jump_restore();
-            mods_view_this_tick();
-            lock_cam::aim_begin();
-            if (opt.keeps_target) {
-                keeps_target::before_items();
-            }
-            grapple_quiet::before_items();
-            original();
-            if (opt.keeps_target) {
-                keeps_target::after_items();
-            }
-            grapple_quiet::after_items();
-            lock_cam::aim_end();
-        });
-        mod.on_frame([] {
-            if (mods_camera_in_use()) {
-                mods_cam_frame();
-            }
-            if (!opt.mods_camera) {
-                return;
-            }
-            lock_cam::throw_track();
-            if (opt.camera_tuning) {
-                camera_tuning::watch();
-            }
-        });
-    }
-
-    debug_view::load(mod, opt.aim_laser, opt.info_panel,
-                     opt.demo_idles.browser || (opt.crosshair_browser && opt.lock_camera), opt.hit_spheres || opt.shot_ball || opt.suck_cone || opt.lock_cone || opt.arc_line);
-
-    if (first) {
-        skeleton::reset();
-    }
+// What is on, as one line for the log (the settings pass ends with it).
+std::string settings_summary(openrac::Mod& mod, bool strafe, bool extra, const throw_swing::Amounts& pose_amounts,
+                             bool throw_swing, bool ready_stance) {
     const bool everyday_face = pose_amounts.everyday_face > 0.0f;
     const bool sprint_moves = opt.sprint && (pose_amounts.arm_swing != 1.0f || pose_amounts.chest_twist != 1.0f
                                              || pose_amounts.skate_left > 0.0f || pose_amounts.skate_right > 0.0f);
-    throw_swing::load(mod, throw_swing, ready_stance, opt.grapple_fire_pose, pose_amounts, opt.trace);
-    opt.demo_idle = demo_idle::load(mod, opt.demo_idles, opt.trace);
-    if (first && opt.trace && opt.demo_idles.browser) {  // (both on the ] key since 1.2.366)
-        mod.warn("Demo browser: its ] key also writes the Trace mark.");
-    }
-
-    // The gold switch and the crosshair browser both use the , key: the browser keeps it.
-    std::string gold_why;
-    if (opt.gold_switch && opt.crosshair_browser && opt.lock_camera) {
-        opt.gold_switch = false;
-        mod.warn("Gold weapon switch is off: the Crosshair browser uses the same key (,).");
-    }
-    opt.gold_switch = gold_switch::load(mod, opt.gold_switch, *g_disc, gold_why);
-    // Target reticles Off: the R.Y.N.O.'s pick finds nothing (ryno.cpp), so its own parts stand aside.
-    std::string ryno_why;
-    opt.ryno_marks = opt.ryno_marks && opt.ryno_front && opt.reticles != 2;
-    // The green markers the mod draws itself (its pictures first: the R.Y.N.O.'s marks need them).
-    std::string markers_why;
-    opt.keeps_target = opt.keeps_target && opt.reticles != 2;  // Off: no lock-on, nothing marked
-    if (!world_markers::load(mod, opt.markers_on_enemies, opt.ryno_marks || opt.keeps_target || opt.suck_straight,
-                             markers_why)) {
-        opt.markers_on_enemies = false;
-    }
-    opt.ryno_front = ryno::load(mod, opt.ryno_front, opt.reticles == 2, opt.trace, opt.ryno_marks, opt.ryno_hold,
-                                opt.ryno_beep, opt.ryno_sight, ryno_why);
-    opt.ryno_marks = opt.ryno_marks && opt.ryno_front;
-    opt.keeps_target = keeps_target::load(mod, opt.keeps_target, opt.trace, markers_why);
-
-    // The Omni Controls Developer program's link (developer_link.h): its changes count from the next settings pass.
-    if (first) {
-        developer_link::load(mod, opt.trace);
-    }
-
-    // The mod's one overlay callback, for every part that added a drawer above (overlay.h).
-    if (first && !overlay::start(mod)) {
-        debug_view::no_overlay(mod);
-        world_markers::stop();  // the game draws its markers as ever
-        if (opt.markers_on_enemies || opt.ryno_marks) {
-            markers_why += " Target reticles stay on enemies and the Modified R.Y.N.O.'s reticles: off (this OpenRAC "
-                           "can't draw on screen).";
-        }
-    }
-
-    // Each hook below does its work only for the settings that need it, so any one setting works alone.
-    const bool all_off = !movement && !camera_turn && !extra && !opt.r2_shoot && !opt.free_fire && opt.reticles == 0 && !opt.crosshair_targeting && opt.mouse_cone <= 0.0f && opt.pad_cone <= 0.0f && !opt.target_objects &&!opt.suck_facing && !opt.suck_straight && !opt.bomb_glove && !opt.glove_at_once && !opt.glove_passive_camera && !opt.glove_no_classic_lock && !opt.hit_spheres && !opt.shot_ball && !opt.suck_cone && !opt.lock_cone && !opt.suck_laser_marker
-        && !opt.pause_classic_hyperstrike_turn && !opt.fix_double_glove_throw_sound && !opt.fix_glove_empty_sound && !opt.demo_idle && !opt.gold_switch
-        && !opt.key_bindings && !opt.recorder_log && !opt.controller_replay && !opt.stick_response && !opt.ryno_front
-        && !opt.markers_on_enemies && !opt.keeps_target && opt.crosshair_opacity >= 1.0f && opt.reticle_opacity >= 1.0f
-        && opt.faint_opacity >= 1.0f && opt.fallback_crosshair == G1_FALLBACK_OFF;
-
-    // Game functions only the strafe calls (its camera requests, and footsteps when backpedalling).
-    if (first) {
-        g_orbit_clamp = mod.function<ClampCall>(g_disc->orbit_clamp);
-        g_start_slide = mod.function<NoArgCall>(g_disc->start_slide);
-        g_lateral_spring = mod.function<TwoFloatCall>(g_disc->lateral_spring);
-        g_play_sound = mod.function<SoundCall>(g_disc->play_sound);
-    }
-    if (strafe && (g_orbit_clamp == nullptr || g_start_slide == nullptr || g_lateral_spring == nullptr)) {
-        throw openrac::Error("Omni Controls: a game function strafing needs is missing on this disc");
-    }
-
-    // Every hook passes straight through to the game (or the next mod) when it has nothing to do.
-    g_want.motion = !all_off && (movement || extra);
-    g_want.advance = !all_off && (movement || opt.fix_double_glove_throw_sound || extra_cfg.stance_combo);
-    g_want.turn = !all_off && (strafe || moves_cfg.running || moves_cfg.wrench || opt.free_fire);
-    g_want.planar = !all_off && (extra || opt.hook_velocity);
-    g_want.approach = !all_off && (moves_cfg.running || moves_cfg.wrench || opt.sprint);
-    g_want.picks = all_off ? Picks::Game : opt.reticles == 2 ? Picks::None
-                                        : opt.crosshair_targeting ? Picks::Crosshair : Picks::Game;
-    g_want.pad = !all_off && (extra || opt.hook_pad);
-    g_want.follow = !all_off && (strafe || camera_turn || opt.free_fire || opt.pause_classic_hyperstrike_turn);
-    if (first) {
-        g_hooks_missing.clear();
-        mod.hook<hp::Hero_UpdateMotionInput>([](auto original) {
-            if (!g_want.motion) {
-                original();
-                fix_glove_empty_sound::before_transitions();  // (it asks its own switch)
-                return;
-            }
-            if (opt.hook_update) {
-                on_hero_motion(original);
-            } else {
-                original();
-            }
-            mods_view_this_tick();  // the strafe + Square throw is aimed in extras, next
-            extras::after_motion_input();
-            extras::fire_jump_hide();
-            fix_glove_empty_sound::before_transitions();
-        });
-        mod.hook<hp::Hero_AdvanceAnimation>([](auto original) {
-            if (!g_want.advance) {
-                original();
-                return;
-            }
-            on_advance_animation(original);
-        });
-        mod.hook<hp::Hero_TurnToHeading>([](auto original, int32_t mode, float accel, float damp, float limit) {
-            if (!g_want.turn) {
-                original(mode, accel, damp, limit);
-                return;
-            }
-            on_turn(original, mode, accel, damp, limit);
-        });
-        mod.hook<hp::Hero_SetPlanarVelocity>([](auto original, float asked) {
-            if (!g_want.planar) {
-                original(asked);
-                return;
-            }
-            const float angle_out = extras::planar_angle(asked);  // landing while strafing
-            if (opt.hook_velocity) {
-                on_planar_velocity(original, angle_out);
-            } else {
-                original(angle_out);
-            }
-        });
-        // Older OpenRAC builds lack this hook point; the rest of the mod still loads.
-        g_approach_hooked = false;
-        try {
-            mod.hook<hp::Hero_ApproachSpeed>([](auto original, float rise, float fall) {
-                if (!g_want.approach) {
-                    original(rise, fall);
-                    return;
-                }
-                on_approach_speed(original, rise, fall);
-            });
-            g_approach_hooked = true;
-        } catch (const openrac::Error& e) {
-            g_hooks_missing = std::string(" No speed hook, so running speeds stay vanilla (") + e.what() + ").";
-        }
-        // The weapons' target picks. Target reticles off: they find nothing, so shots go along the aim and the
-        // markers drawn on targets go too (drones, the Glove of Doom's agents and the Tesla Claw's arc still find
-        // their own; the R.Y.N.O.'s is ryno.cpp's). Auto-aim on the crosshair's enemy, and the homing rule (only what
-        // gets the green marker, or would with the reticles hidden): the Blaster's pick is the mod's in the passive
-        // camera (lock_cam::crosshair_target), and the gold Devastator's missiles never pick new targets of their own.
-        // The Devastator's lock is set in lock_cam.
-        try {
-            mod.hook<hp::Weapon_Blaster_PickTarget>([](auto original, int32_t ignore, std::uint32_t from,
-                                                       std::uint32_t yaw, std::uint32_t pitch) -> std::uint32_t {
-                if (g_want.picks == Picks::None) {
-                    return 0;
-                }
-                gaddr target = 0;
-                if (g_want.picks == Picks::Crosshair && lock_cam::crosshair_target(target)) {
-                    return target;
-                }
-                return original(ignore, from, yaw, pitch);
-            });
-            mod.hook<hp::Weapon_GoldDevastator_PickTarget>(
-                [](auto original, std::uint32_t missile, std::uint32_t data, std::uint32_t skip) {
-                    if (g_want.picks == Picks::None
-                        || (g_want.picks == Picks::Crosshair && lock_cam::homing_rule_on(G1_ITEM_DEVASTATOR))) {
-                        return;
-                    }
-                    original(missile, data, skip);
-                });
-        } catch (const openrac::Error& e) {
-            g_hooks_missing += std::string(" Target picks: partly unavailable (") + e.what() + ").";
-        }
-        mod.hook<hp::Pad_ProcessReport>([](auto original, gaddr pad_address, gaddr report, int32_t size) {
-            // extras undoes its edits before the poll (always: a part switched off still puts back what it
-            // changed) and reads Stance and the crouch buttons after the strafe took its buttons.
-            const bool first_pad = pad_address == g_disc->pad;
-            if (first_pad) {
-                camera_out_of_play();
-                extras::pad_before();
-            }
-            if (g_want.pad && opt.hook_pad) {
-                on_pad_report(original, pad_address, report, size);
-            } else {
-                original(pad_address, report, size);
-            }
-            if (first_pad) {
-                extras::pad_after();
-            }
-        });
-        mod.hook<hp::FollowCamera_ApplyOverrides>([](auto original, gaddr cam) {
-            if (!g_want.follow && !mods_camera_in_use()) {
-                original(cam);
-                return;
-            }
-            follow_camera_hook(original, cam);
-        });
-    }
-
-    std::string missing;
-
-    missing += suck_why;
-    missing += bomb_why;
-    missing += gold_why;
-    missing += ryno_why;
-    missing += markers_why.empty() ? std::string() : " " + markers_why;
-    if (g_want.approach || g_want.picks != Picks::Game) {
-        missing += g_hooks_missing;
-    }
-    if (all_off) {
-        mod.info("All Omni Controls options are off: the game plays as normal.");
-    }
-    // One summary line in the log.
     std::string summary = "Disc: " + std::string(mod.version());
     summary += std::string(". Running: ") + (enhanced_moves::config().running ? "Responsive" : "Vanilla");
     summary += std::string(". Air control: ") + (enhanced_moves::config().air ? "Responsive" : "Vanilla");
@@ -3660,7 +3454,7 @@ void configure(openrac::Mod& mod) {
                    + pc(pose_amounts.ears_perk) + ")";
     }
     summary += demo_idle::summary();
-    if (opt.crosshair_targeting && opt.reticles != 2) {
+    if (opt.crosshair_targeting && opt.reticles != lock_cam::Reticles::Off) {
         summary += ", auto-aim on the crosshair's enemy";
     }
     if (opt.suck_straight) {
@@ -3669,7 +3463,9 @@ void configure(openrac::Mod& mod) {
         summary += opt.suck_face_camera ? " (fired enemies face the camera's way)" : "";
         summary += opt.suck_shot.fired_pose ? " (fired enemies leave in their flying pose)" : "";
         if (opt.suck_shot.spin > 0.0f) {
-            summary += " (fired enemies roll forward " + std::to_string(static_cast<int>(opt.suck_shot.spin)) + " turns a second)";
+            summary += opt.suck_shot.spin_way == suck_cannon::SpinWay::kClockwise ? " (fired enemies spin clockwise "
+                                                                                  : " (fired enemies roll forward ";
+            summary += std::to_string(static_cast<int>(opt.suck_shot.spin)) + " turns a second)";
         }
         summary += opt.suck_shot.arc ? " (fires in an arc)" : " (fires straight)";
         summary += opt.suck_shot.range_burst ? " (bursts at its range)" : "";
@@ -3696,16 +3492,240 @@ void configure(openrac::Mod& mod) {
     }
     if (opt.sprint) {
         summary += ", Ready sprint +" + std::to_string(static_cast<int>(std::lround((opt.sprint_speed - 1.0f) * 100.0f))) + "%";
-        if (sprint_moves) {
+        if (pose_amounts.sprint_clip) {
+            summary += " (the Sprint animation)";
+        } else if (sprint_moves) {
             summary += " (arm swing " + std::to_string(std::lround(pose_amounts.arm_swing * 100.0f)) + "%, chest twist "
                        + std::to_string(std::lround(pose_amounts.chest_twist * 100.0f)) + "%, skate arms "
                        + std::to_string(std::lround(pose_amounts.skate_left * 100.0f)) + "% / "
                        + std::to_string(std::lround(pose_amounts.skate_right * 100.0f)) + "%)";
         }
+    } else if (opt.sprint_shows) {
+        summary += ", Ready run: the Sprint animation, no speed boost";
     }
     if (opt.trace) {
         summary += ". Trace: on";
     }
+    return summary;
+}
+
+void configure(openrac::Mod& mod) {
+    const bool first = connect::first();
+    opt = Options{};
+    extras::Config extra_cfg;
+    enhanced_moves::Config moves_cfg;
+    bool throw_swing = false;
+    bool ready_stance = false;
+    throw_swing::Amounts pose_amounts;
+    read_options(mod, extra_cfg, moves_cfg, throw_swing, ready_stance, pose_amounts);
+    if (!first) {
+        // The start-only settings keep the start's values (developer-settings.json's start_only; setting_is_live).
+        opt.key_bindings = g_start.key_bindings;
+        opt.recorder_log = g_start.recorder_log;
+        opt.controller_replay = g_start.controller_replay;
+        opt.camera_tuning = g_start.camera_tuning;
+        if (opt.camera_tuning) {
+            g_cam = &g_tuned_cam;  // (read_options put the plain line back)
+        }
+    }
+
+    const bool strafe = opt.strafe_on;
+    const bool movement = strafe || moves_cfg.running || moves_cfg.air || moves_cfg.wrench;
+    // The recorder's controller replay first, then the keyboard bindings: their pad callbacks replace
+    // the buttons before every other feature's reads them (the keyboard's stand aside while a replay plays).
+    if (first && opt.camera_tuning) {
+        load_camera_tuning(mod);
+    }
+    if (first && (opt.recorder_log || opt.controller_replay)) {
+        std::string why;
+        if (!recorder_link::load(mod, opt.recorder_log, opt.controller_replay, kRecorderFields, why)) {
+            opt.recorder_log = false;
+            opt.controller_replay = false;
+            mod.warn("Recorder link: off, " + why + ".");
+        }
+    }
+    opt.stick_response = stick_response::load(mod, opt.stick_response, opt.trace);
+    if (first && opt.key_bindings) {
+        std::string why;
+        opt.key_bindings = key_bindings::load(mod, opt.buttons, opt.trace, why);
+        if (!opt.key_bindings) {
+            mod.info("Keyboard and mouse bindings: off, " + why + "; OpenRAC's own keys are used.");
+        }
+    }
+    // The player's Strafe input, Hold or Toggle: after the keyboard's buttons, before every other reader of it.
+    // Asked by strafing, or by a block on while Strafe is held.
+    opt.strafe_toggle = opt.strafe_toggle && strafe;
+    strafe_input::load(mod, opt.buttons.strafe, opt.strafe_toggle, opt.trace,
+                       opt.strafe_on || opt.modes.movement == modes::OnWhen::StrafeHeld
+                           || opt.modes.camera == modes::OnWhen::StrafeHeld
+                           || opt.modes.aiming == modes::OnWhen::StrafeHeld);
+    opt.mouse_aim = mouse_aim::load(mod, opt.mouse_aim ? opt.mouse_camera_speed : 0, opt.mouse_aim ? opt.mouse_aim_speed : 0);
+    // Swingshot steers with the camera: after the modern response and the keys, so it straightens their stick.
+    enhanced_moves::set(moves_cfg);  // (extras' hooks ask its parts)
+    const bool extra = extras::load(mod, extra_cfg);
+    opt.hook_update = movement;
+    opt.hook_velocity = strafe || moves_cfg.running;
+
+    r2_shoot::load(opt.r2_shoot, opt.buttons.shoot);
+    fix_hyperstrike_turn::load(opt.pause_classic_hyperstrike_turn);
+    fix_glove_throw_sound::load(opt.fix_double_glove_throw_sound);
+    fix_glove_empty_sound::load(opt.fix_glove_empty_sound);
+    if (first) {
+        lock_cam::load(mod, opt.trace, *g_disc);
+    }
+    lock_cam::set_reticles(opt.reticles);
+    lock_cam::set_shot_along_view(opt.shot_along);
+    lock_cam::set_crosshair_targeting(G1_ITEM_BLASTER, opt.blaster_crosshair_aim);
+    lock_cam::set_crosshair_targeting(G1_ITEM_DEVASTATOR, opt.devastator_crosshair_aim);
+    lock_cam::set_crosshair_targeting(G1_ITEM_SUCK_CANNON, opt.suck_crosshair_aim);
+    lock_cam::set_cones(opt.mouse_cone, opt.pad_cone);
+    lock_cam::set_target_objects(opt.target_objects);
+    world_markers::set_opacity(opt.crosshair_opacity, opt.reticle_opacity);
+    world_markers::set_hidden(opt.reticles != lock_cam::Reticles::Shown);
+    lock_cam::set_facing_aim(opt.suck_facing);
+    lock_cam::set_laser_marker(opt.suck_laser_marker);
+
+    // The weapons' own parts: each takes its hooks at the start whatever its setting, and says whether it is on.
+    std::string suck_why;  // why the Suck Cannon setting is off, for the summary
+    opt.suck_straight = suck_cannon::load(mod, opt.suck_straight, opt.trace, opt.suck_blast, opt.suck_face_camera,
+                                          opt.suck_shot, opt.arc_line, opt.suck_infinite, opt.suck_pull_aim, suck_why);
+    std::string bomb_why;  // why the Bomb Glove setting is off, for the summary
+    opt.bomb_glove = bomb_glove::load(mod, opt.bomb_glove, opt.trace, opt.arc_line, opt.bomb_glove_crosshair, bomb_why);
+    {
+        gloves::Settings gs;
+        gs.at_once = opt.glove_at_once;
+        gs.passive_camera = opt.glove_passive_camera;
+        gs.no_classic_lock = opt.glove_no_classic_lock;
+        gs.modified_bomb = opt.bomb_glove;
+        opt.gloves = gloves::load(mod, gs, opt.trace, bomb_why);
+        if (!opt.gloves) {
+            opt.bomb_glove = false;  // its aim runs in the glove's update
+            opt.glove_at_once = false;
+            opt.glove_passive_camera = false;
+            opt.glove_no_classic_lock = false;
+        }
+    }
+    opt.arc_line = opt.arc_line && (opt.suck_straight || opt.bomb_glove);
+    if (first) {
+        lob::load_arc_key(mod);  // the Slash key: every arc line
+    }
+
+    // After the level's tick (its camera included), before the picture: write the strafe view into the
+    // game's camera, and strip hidden/off target markers.
+    g_want.level = opt.mods_camera || opt.reticles != lock_cam::Reticles::Shown || opt.suck_straight || opt.hit_spheres
+                   || opt.shot_ball || opt.suck_cone || opt.lock_cone || opt.arc_line || opt.recorder_log
+                   || (opt.lock_camera && opt.crosshair_enemy_colour)  // the green marker rule
+                   || opt.ryno_marks || opt.markers_on_enemies || opt.keeps_target
+                   || opt.crosshair_opacity < 1.0f || opt.reticle_opacity < 1.0f;  // world_markers::queue_opacity
+    if (first) {
+        take_level_hook(mod);
+    }
+    if (!g_level_hooked) {
+        opt.one_camera = false;
+    }
+
+    // Around the item update (inside the hero's update, after his matrices): the gun aims at the
+    // crosshair in the strafe mode, double-jump-while-firing puts the fire button back, and an empty glove's
+    // fire press is used up (its transitions ran just before).
+    grapple_quiet::set_on(opt.grapple_momentum, opt.trace);
+    g_want.items = opt.strafe_on || moves_cfg.fire_double_jump || extra_cfg.double_jump_throw
+                   || opt.fix_glove_empty_sound || opt.grapple_momentum || opt.suck_facing;
+    if (first) {
+        take_items_hook(mod);
+    }
+
+    debug_view::load(mod, opt.aim_laser, opt.info_panel,
+                     opt.demo_idles.browser || (opt.crosshair_browser && opt.lock_camera), opt.hit_spheres || opt.shot_ball || opt.suck_cone || opt.lock_cone || opt.arc_line);
+
+    if (first) {
+        skeleton::reset();
+    }
+    throw_swing::load(mod, throw_swing, ready_stance, opt.grapple_fire_pose, pose_amounts, opt.trace);
+    opt.demo_idle = demo_idle::load(mod, opt.demo_idles, opt.trace);
+    if (first && opt.trace && opt.demo_idles.browser) {  // (both on the ] key since 1.2.366)
+        mod.warn("Demo browser: its ] key also writes the Trace mark.");
+    }
+
+    // The gold switch and the crosshair browser both use the , key: the browser keeps it.
+    std::string gold_why;
+    if (opt.gold_switch && opt.crosshair_browser && opt.lock_camera) {
+        opt.gold_switch = false;
+        mod.warn("Gold weapon switch is off: the Crosshair browser uses the same key (,).");
+    }
+    opt.gold_switch = gold_switch::load(mod, opt.gold_switch, *g_disc, gold_why);
+    // Target reticles Off: the R.Y.N.O.'s pick finds nothing (ryno.cpp), so its own parts stand aside.
+    std::string ryno_why;
+    opt.ryno_marks = opt.ryno_marks && opt.ryno_front && opt.reticles != lock_cam::Reticles::Off;
+    // The green markers the mod draws itself (its pictures first: the R.Y.N.O.'s marks need them).
+    std::string markers_why;
+    opt.keeps_target = opt.keeps_target && opt.reticles != lock_cam::Reticles::Off;  // Off: no lock-on, nothing marked
+    if (!world_markers::load(mod, opt.markers_on_enemies, opt.ryno_marks || opt.keeps_target || opt.suck_straight,
+                             markers_why)) {
+        opt.markers_on_enemies = false;
+    }
+    opt.ryno_front = ryno::load(mod, opt.ryno_front, opt.reticles == lock_cam::Reticles::Off, opt.trace, opt.ryno_marks, opt.ryno_hold,
+                                opt.ryno_beep, opt.ryno_sight, ryno_why);
+    opt.ryno_marks = opt.ryno_marks && opt.ryno_front;
+    opt.keeps_target = keeps_target::load(mod, opt.keeps_target, opt.trace, markers_why);
+
+    // The Omni Controls Developer program's link (developer_link.h): its changes count from the next settings pass.
+    // Opt-in (1.2.632): only with OPENRAC_UYA_MOVEMENT_DEVELOPER=1 in the game's environment. Without it the mod
+    // never looks for the program's file, so nothing that can write to the mod's data folder changes a setting.
+    if (first) {
+        const char* developer = env_var("OPENRAC_UYA_MOVEMENT_DEVELOPER");
+        if (developer != nullptr && std::strcmp(developer, "1") == 0) {
+            developer_link::load(mod);
+            mod.info("Developer link: on (OPENRAC_UYA_MOVEMENT_DEVELOPER=1)");
+        }
+    }
+
+    // The mod's one overlay callback, for every part that added a drawer above (overlay.h).
+    if (first && !overlay::start(mod)) {
+        debug_view::no_overlay(mod);
+        world_markers::stop();  // the game draws its markers as ever
+        if (opt.markers_on_enemies || opt.ryno_marks) {
+            markers_why += " Target reticles stay on enemies and the Modified R.Y.N.O.'s reticles: off (this OpenRAC "
+                           "can't draw on screen).";
+        }
+    }
+
+    // Game functions only the strafe calls (its camera requests, and footsteps when backpedalling).
+    if (first) {
+        g_orbit_clamp = mod.function<ClampCall>(g_disc->orbit_clamp);
+        g_start_slide = mod.function<NoArgCall>(g_disc->start_slide);
+        g_lateral_spring = mod.function<TwoFloatCall>(g_disc->lateral_spring);
+        g_play_sound = mod.function<SoundCall>(g_disc->play_sound);
+    }
+    if (strafe && (g_orbit_clamp == nullptr || g_start_slide == nullptr || g_lateral_spring == nullptr)) {
+        throw openrac::Error("Omni Controls: a game function strafing needs is missing on this disc");
+    }
+
+    // Each hook does its work only for the settings that need it, so any one setting works alone, and passes
+    // straight through to the game (or the next mod) when it has nothing to do. Two always have something: the pad's
+    // report and the follow camera's overrides ("Controller camera speed" sets the vanilla camera's turn speed
+    // whatever else is on, 1.2.531), so they have no switch here.
+    g_want.motion = movement || extra;
+    g_want.advance = movement || opt.fix_double_glove_throw_sound || extra_cfg.stance_combo;
+    g_want.turn = strafe || moves_cfg.running || moves_cfg.wrench || opt.free_fire;
+    g_want.planar = extra || opt.hook_velocity;
+    g_want.approach = moves_cfg.running || moves_cfg.wrench || opt.sprint;
+    g_want.picks = opt.reticles == lock_cam::Reticles::Off ? Picks::None : opt.crosshair_targeting ? Picks::Crosshair : Picks::Game;
+    if (first) {
+        take_hero_hooks(mod);
+    }
+
+    std::string missing;
+
+    missing += suck_why;
+    missing += bomb_why;
+    missing += gold_why;
+    missing += ryno_why;
+    missing += markers_why.empty() ? std::string() : " " + markers_why;
+    if (g_want.approach || g_want.picks != Picks::Game) {
+        missing += g_hooks_missing;
+    }
+    // One summary line in the log.
+    std::string summary = settings_summary(mod, strafe, extra, pose_amounts, throw_swing, ready_stance);
     summary += "." + missing;
     mod.info(first ? summary : "Settings changed while playing. " + summary);
     developer_link::taken(g_used);  // the developer program's status file, and its note on screen
