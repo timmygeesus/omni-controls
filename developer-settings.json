@@ -7,7 +7,7 @@
       "section": "Controls",
       "type": "bool",
       "default": true,
-      "description": "On keyboard and mouse, every action's key and the moving keys come from the mod's bindings.txt (in its data folder; the log gives the place; a saved change works at once). Defaults: Strafe right click, Ready Left Shift, Jump Space, Wrench F, Fire left click, Quick Select Q, Look V, move W A S D, walk Left Alt. The camera stays OpenRAC's. Off: OpenRAC's keys.",
+      "description": "On keyboard and mouse, every action's key and the moving keys come from the mod's bindings.txt (in its data folder; the log gives the place; a saved change works at once). Defaults: Strafe right click, Ready Left Shift, Jump Space, Wrench F, Fire left click, Quick Select Q, Look V, Activate E (his ship, a vendor and leaving it, talking, teleporters), move W A S D, walk Left Alt. The camera stays OpenRAC's. Off: OpenRAC's keys.",
       "start_only": "it takes the keyboard and its pad reports from OpenRAC at the start"
     },
     {
@@ -41,6 +41,14 @@
       "type": "bool",
       "default": true,
       "description": "Part of Responsive movement: jumping out of the water works as in UYA: the same height in deep and shallow water, sooner, and he can double jump and glide out of it. Swimming and diving are the same in both games. Off: the vanilla jump, with no double jump."
+    },
+    {
+      "key": "water_jump_fish",
+      "name": "Fish and the water jump",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Water jump: the big fish in Rilgar's sea keeps counting down through a double jump or glide out of the water, as it does through the vanilla water jump, until he lands on solid ground. Off: each double jump or glide starts its wait again, so he can cross the sea."
     },
     {
       "key": "long_jump_hyper_strike",
@@ -437,30 +445,6 @@
       "type": "bool",
       "default": false,
       "description": "What a fired enemy hits takes 2 damage, as vanilla, normal and gold alike. Off: only the burst's blast hurts (with that off too, no damage at all). Needs Modified Suck Cannon."
-    },
-    {
-      "key": "pause_classic_hyperstrike_turn",
-      "name": "Fix hyperstrike camera sweep",
-      "section": "Vanilla fixes",
-      "type": "bool",
-      "default": true,
-      "description": "Stops the sideways camera sweep in hyperstrikes with the Vanilla and UYA cameras: sideways turning pauses briefly and eases back in after the attack."
-    },
-    {
-      "key": "fix_double_glove_throw_sound",
-      "name": "Fix double throw sound",
-      "section": "Vanilla fixes",
-      "type": "bool",
-      "default": true,
-      "description": "The throw sound plays once when the Bomb, Mine or Decoy Glove or the Glove of Doom is thrown from a standstill."
-    },
-    {
-      "key": "fix_glove_empty_sound",
-      "name": "Fix repeated empty click",
-      "section": "Vanilla fixes",
-      "type": "bool",
-      "default": true,
-      "description": "The out-of-ammo click plays once per press for the Bomb, Mine and Decoy Gloves, the Glove of Doom and the Drone Device, each click ending before the next, as with other weapons."
     },
     {
       "key": "markers_on_enemies",

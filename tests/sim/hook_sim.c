@@ -218,7 +218,7 @@ static const combo* current;
 /* The manifest's defaults (openrac-mod.json), apart from the testing toggles r1_ready_stance and
  * r1_sprint (off here, so the older recordings stay as they were; the last combinations turn them on). */
 static const char* const defaults =
-    "uya_movement=1,keep_momentum=1,firing_fixes=1,uya_wrench=1,uya_jump_height=heli,uya_strafe=1,flips=0,"
+    "uya_movement=1,keep_momentum=1,firing_fixes=1,uya_wrench=1,uya_jump_height=off,uya_strafe=1,flips=0,"
     "uya_lock_strafe=1,lock_camera=1,target_reticles=shown,r2_shoot=1,quick_throw=1,r1_button=combo,"
     "trace=1,trace_frames=0"
     ",strafing=hold,camera_mode=shooter_strafing,aim_camera=1";
@@ -444,6 +444,14 @@ static int host_service_find(openrac_mod* m, const char* name, uint32_t min_vers
     (void)min_version;
     (void)out;
     return OPENRAC_E_UNKNOWN;
+}
+static int host_service_provide(openrac_mod* m, const char* name, uint32_t version, const void* table, uint32_t size) {
+    (void)m;
+    (void)name;
+    (void)version;
+    (void)table;
+    (void)size;
+    return OPENRAC_OK; /* (offered; no other mod here to find it) */
 }
 static int host_hero_set_joints(openrac_mod* m, const openrac_joint_offset* joints, int count) {
     (void)m;
@@ -1249,6 +1257,7 @@ static void run_combo(LoadCall load, const omni_disc* d, const combo* c, uint64_
     api.hero_set_joints = host_hero_set_joints;
     api.on_mods_loaded = host_on_mods_loaded;
     api.service_find = host_service_find;
+    api.service_provide = host_service_provide;
     api.on_overlay_phases = host_on_overlay_phases;
     api.button_label = host_button_label;
     api.game_data_dir = host_game_data_dir;

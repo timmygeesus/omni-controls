@@ -745,7 +745,7 @@ std::string describe() {
         }
     };
     const enhanced_moves::Config& moves = enhanced_moves::config();
-    add(moves.jumps, moves.jumps_need_heli ? "Higher jumps (after the Heli-Pack)" : "Higher jumps");
+    add(moves.jumps, "Jump height UYA");
     add(moves.takeoff, "UYA take-off");
     add(moves.edge_jump, "UYA edge jump time");
     add(moves.jump_ceiling, "UYA double jump under a ceiling");

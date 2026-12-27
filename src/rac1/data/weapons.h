@@ -102,7 +102,7 @@ enum G1Mark : unsigned {
     G1_MARK_LOCKS_ON = 1u << 2,     // the passive camera's lock-on is handed to the gun's own lock, which the
                                     // game only makes in first person (devastator_lock, lock_cam.cpp)
     G1_MARK_THROW_SOUND = 1u << 3,  // a glove that plays the throw sound (0x1A) on release, which a
-                                    // standing throw doubles (fix_double_glove_throw_sound, fix_glove_throw_sound.cpp)
+                                    // standing throw doubles (a vanilla bug; its fix left this mod in 1.2.642)
     G1_MARK_CROSSHAIR_TARGET = 1u << 4,  // with crosshair_targeting, in the passive camera, its auto-aim (the
                                     // Blaster) or lock-on (the Devastator) takes only the enemy the
                                     // crosshair is on, within its reach; the game's own picks are off
@@ -115,7 +115,7 @@ enum G1Mark : unsigned {
                                       // (docs-archive/GOLD-WEAPONS.md)
     G1_MARK_GLOVE_FIRE = 1u << 10,    // its fire goes through the gloves' shared case (item input L00 0x228FA8,
                                       // switch 0x228804: items 10, 17, 20, 24, 25): a press counts for 7 polls,
-                                      // and empty it clicks on each (fix_glove_empty_sound.h)
+                                      // and empty it clicks on each (a vanilla bug; its fix left this mod in 1.2.642)
     G1_MARK_GLOVE_RELEASE = 1u << 11, // its glove lets go on an exact tick of his throw (G1_GLOVE_*_RELEASE; gloves.cpp)
     G1_MARK_AIMS_WITH_LOOK = 1u << 12, // its glove aims with the game camera while a look button is held (gloves.cpp)
     G1_MARK_PICKS_ENEMY = 1u << 13,   // its glove picks an enemy for an unaimed throw (Bomb: 0x2C4074, hero +0xA50;
@@ -783,6 +783,25 @@ inline constexpr G1Weapon k_g1_weapons[] = {
 //     lock-on markers look 80 out (0x2CDBB4), and firing hands targets out within 100 (0x2CE2A0).
 //   Drone Device: the drones go for enemies within 4 of him.
 //   Decoy Glove: lands 2.5 out, aimed 3.5; how far it lures enemies is in their own code.
+
+// The gadgets that work only at their own pad (Activate, activate.cpp): standing on it with the gadget in hand, the Fire
+// button uses it. A new one is a new line.
+//   Trespasser: its lock's pad starts the puzzle when the gadget answers Fire (tresspasser_pad_update, L02 0x2D9F08).
+//   Hydrodisplacer: its own update starts it on Fire there (L00 0x2E0E50).
+constexpr int G1_CLASS_TRESPASSER_PAD = 615;
+constexpr int G1_CLASS_HYDRODISPLACER_PAD = 341;
+struct G1SpotItem {
+    int item;       // the gadget (G1_ITEM_*)
+    int pad_class;  // the moby class of the pad it works on
+};
+constexpr G1SpotItem k_g1_spot_items[] = {
+    {G1_ITEM_TRESPASSER,     G1_CLASS_TRESPASSER_PAD},
+    {G1_ITEM_HYDRODISPLACER, G1_CLASS_HYDRODISPLACER_PAD},
+};
+// The pad line of an item, or null.
+constexpr const G1SpotItem* g1_spot_item(int item) {
+    return g1_line_for(k_g1_spot_items, item);
+}
 
 // The weapon whose item has this class, or null.
 constexpr const G1Weapon* g1_weapon_by_class(int oclass) {

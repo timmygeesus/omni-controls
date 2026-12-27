@@ -249,6 +249,22 @@ int main(void) {
         }
     }
 
+    // The flight that began with the jump out of the water (move/air.h): on through the air moves, over in water, on
+    // ground or holding on to something; other jumps never begin one.
+    {
+        EXPECT_EQ(omni_water_flight(0, G1_STATE_WATER_JUMP, G1_MODE_JUMP, 0), 1);
+        EXPECT_EQ(omni_water_flight(1, G1_STATE_DOUBLE_JUMP, G1_MODE_JUMP, 12), 1);
+        EXPECT_EQ(omni_water_flight(1, G1_STATE_PACK_GLIDE, G1_MODE_LAND, 40), 1);
+        EXPECT_EQ(omni_water_flight(1, G1_STATE_FALL, G1_MODE_FALL, 60), 1);
+        EXPECT_EQ(omni_water_flight(1, G1_STATE_WRENCH_SLAM, G1_MODE_ATTACK, 60), 1);
+        EXPECT_EQ(omni_water_flight(1, G1_STATE_FALL, G1_MODE_SWIM, 60), 0);
+        EXPECT_EQ(omni_water_flight(1, G1_STATE_FALL, G1_MODE_SWIM_UNDER, 60), 0);
+        EXPECT_EQ(omni_water_flight(1, G1_STATE_IDLE, G1_MODE_IDLE, 60), 0);
+        EXPECT_EQ(omni_water_flight(1, G1_STATE_DOUBLE_JUMP, G1_MODE_JUMP, 0), 0);
+        EXPECT_EQ(omni_water_flight(1, G1_STATE_FALL, G1_MODE_LEDGE, 60), 0);
+        EXPECT_EQ(omni_water_flight(0, G1_STATE_DOUBLE_JUMP, G1_MODE_JUMP, 12), 0);
+    }
+
     // A view easing into another (view_ease.h): the rows come back as they went in, always at right angles.
     {
         const omni_view a = {{0.0f, -4.0f, 2.0f}, 1.5707963, -0.2, 0.0};

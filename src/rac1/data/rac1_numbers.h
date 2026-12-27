@@ -106,6 +106,7 @@
 #define G1_ITEM_TESLA_CLAW 19
 #define G1_ITEM_MORPH_O_RAY 21
 #define G1_ITEM_HYDRODISPLACER 22
+#define G1_ITEM_TRESPASSER 26
 /* The packs on his back (hero +0x11A8). The game puts the Hydro-Pack there by itself in the water. */
 #define G1_ITEM_HELI_PACK 2
 #define G1_ITEM_THRUSTER_PACK 3
@@ -258,6 +259,14 @@ enum {
 #define G1_SURFACE_WATER 0
 /* The eye counts as under water below the surface plus this (L00 0x1ED220). */
 #define G1_UNDERWATER_MARGIN 0.04f
+
+/* What Rilgar's big fish does (class 35's state, moby +0x20; L05 0x2D28D0): one kind swims round its path, the other waits
+ * unseen, counting down while he swims on the surface, and eats him at 0. */
+enum {
+    G1_FISH_SWIMS = 1,
+    G1_FISH_WAITS = 2,
+    G1_FISH_ATTACKS = 3,
+};
 
 /* Control modes (hero +0x208C) that count as on foot. */
 enum {

@@ -13,9 +13,12 @@
 #include <sstream>
 
 #include "openrac/keys.h"
+#include "rac1/activate.h"
 #include "rac1/data/memory.h"
+#include "rac1/data/rac1_numbers.h"
 #include "rac1/game_access.h"
 #include "rac1/mod_files.h"
+#include "rac1/prompt_words.h"
 #include "rac1/stick_shape.h"
 #include "rac1/tags.h"
 
@@ -25,8 +28,9 @@ namespace {
 
 namespace fs = std::filesystem;
 
-// What an action's keys do: press a button, push the movement stick one way, or push it half way.
-enum class Does { Button, Move, Walk };
+// What an action's keys do: press a button, press whichever button uses what is in front of him (activate.h), push the
+// movement stick one way, or push it half way.
+enum class Does { Button, Activate, Move, Walk };
 
 // One action of the file: its name there, what it does (the button it presses, or the way it pushes
 // the stick: x right, y back, as the report's bytes grow), its default keys.
@@ -39,10 +43,12 @@ struct Action {
     const char* keys;
 };
 
-constexpr int kActions = 15;
+constexpr int kActions = 16;
 constexpr int kKeysEach = 2;  // at most two keys an action
 constexpr int kFirstGame = 4;  // the file's sections: the mod's actions, the game's, moving
-constexpr int kFirstMove = 10;
+constexpr int kFirstMove = 11;
+constexpr int kQuickSelect = 7;  // Quick Select's line of the table, and Activate's
+constexpr int kActivate = 9;
 
 // The actions in the file's order. The mod's four take their buttons from Bindings at load.
 std::array<Action, kActions> s_actions = {{
@@ -55,6 +61,7 @@ std::array<Action, kActions> s_actions = {{
     {"fire", Does::Button, G1_BUTTON_FIRE, 0, 0, "MouseLeft"},
     {"quick_select", Does::Button, G1_BUTTON_QUICK_SELECT, 0, 0, "KeyQ"},
     {"look", Does::Button, G1_BUTTON_LOOK, 0, 0, "KeyV"},
+    {"activate", Does::Activate, 0, 0, 0, "KeyE"},
     {"crouch", Does::Button, G1_BUTTON_CROUCH, 0, 0, ""},
     {"move_forward", Does::Move, 0, 0, -1, "KeyW"},
     {"move_back", Does::Move, 0, 0, 1, "KeyS"},
@@ -70,6 +77,7 @@ constexpr float kWalk = 0.5f;  // how far the walk key pushes the stick (OpenRAC
 std::array<std::atomic<int>, kActions * kKeysEach> s_keys{};
 
 openrac::Mod* s_mod = nullptr;
+bool s_loaded = false;  // the file's keys are in use (load)
 std::string s_file;  // "" = no folder: the defaults
 fs::file_time_type s_file_time{};
 bool s_trace = false;
@@ -257,6 +265,27 @@ void watch_file() {
     }
 }
 
+// One of the action's keys is down.
+bool action_held(const openrac::Input& in, int action) {
+    for (int k = 0; k < kKeysEach; ++k) {
+        if (in.held(s_keys[action * kKeysEach + k].load())) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// None of the eight action buttons is pressed (byte 1, and how hard).
+void let_go(std::uint8_t* report, int size) {
+    report[1] = 0xFF;
+    for (int bit = 0; size >= 18 && bit < 8; ++bit) {
+        const int slot = pressure_slot(1u << bit);
+        if (slot >= 0) {
+            report[slot + 2] = 0;
+        }
+    }
+}
+
 void on_report(int port, std::uint8_t* report, int size) {
     if (port != 0 || size < 2 || tags::has(tags::Tag::ControllerReplay)) {  // (a replay presses the pad: recorder_link)
         return;
@@ -272,30 +301,46 @@ void on_report(int port, std::uint8_t* report, int size) {
     // Only in play: OpenRAC's own keyboard controls hold the cursor captured there, and let it go in
     // the game's menus, whose keys (Enter, Escape, the arrows) stay theirs.
     const openrac::Input in = s_mod->input();
-    if (in.overlay() || !in.captured() || s_mod->loaded_level() < 0) {
+    // (The vendor's screen counts as a menu whether or not OpenRAC holds the cursor there.)
+    const bool vendor = s_mod->loaded_level() >= 0 && game::hero_in_level() && game::scene_mode() == G1_GAME_MODE_VENDOR;
+    if (in.overlay() || !in.captured() || s_mod->loaded_level() < 0 || vendor) {
+        const std::uint32_t leaves = activate::button(action_held(in, kActivate), false);
+        if (activate::held_from_play()) {
+            let_go(report, size);
+        } else if (leaves != 0 && !in.overlay()) {  // the vendor's screen: its leave button, pressed
+            report[1] = static_cast<std::uint8_t>(report[1] & ~leaves);
+            const int slot = pressure_slot(leaves);
+            if (size >= 18 && slot >= 0) {
+                report[slot + 2] = 0xFF;
+            }
+        }
         return;
     }
     std::uint32_t mask = 0;
     int x = 0;
     int y = 0;
     bool walk = false;
+    bool ring = false;      // Quick Select held (its button, pressed by Activate, answers a prompt: no ring then)
+    const bool activate_key = action_held(in, kActivate);
     for (int i = 0; i < kActions; ++i) {
-        bool held = false;
-        for (int k = 0; k < kKeysEach; ++k) {
-            held = held || in.held(s_keys[i * kKeysEach + k].load());
-        }
-        if (!held) {
+        if (!action_held(in, i)) {
             continue;
         }
         switch (s_actions[i].does) {
-            case Does::Button: mask |= s_actions[i].button; break;
+            case Does::Button:
+                mask |= s_actions[i].button;
+                ring = ring || s_actions[i].button == G1_BUTTON_QUICK_SELECT;
+                break;
+            case Does::Activate: break;  // (activate_key)
             case Does::Move: x += s_actions[i].x; y += s_actions[i].y; break;
             case Does::Walk: walk = true; break;
         }
     }
+    const std::uint32_t activates = activate::button(activate_key, true);
+    mask |= activates;
     // None of the file's keys held: the report stays as OpenRAC made it. OpenRAC counts the keyboard in use from any
     // key, so a debug key (the ] mark) would otherwise let go of every button and the stick the controller holds.
-    if (mask == 0 && x == 0 && y == 0 && !walk) {
+    if (mask == 0 && x == 0 && y == 0 && !walk && !activate_key) {
         return;
     }
     // The movement stick (bytes 4 and 5, extras.cpp reads them too): the file's keys. A full push is
@@ -303,7 +348,6 @@ void on_report(int port, std::uint8_t* report, int size) {
     // d-pad gives (the game caps the push at 1, so full speed every way, whatever it makes of the
     // corner). Walk: half a push the same length every way (game_byte). Not while Quick Select is
     // held: the ring is picked with this stick, and OpenRAC's own keys pick there.
-    const bool ring = (mask & G1_BUTTON_QUICK_SELECT) != 0;
     if (size >= 6 && !ring) {
         const float length = std::sqrt(static_cast<float>(x * x + y * y));
         const float push = !walk ? 1.0f : (length > 0.0f ? kWalk / length : 0.0f);
@@ -326,13 +370,17 @@ void on_report(int port, std::uint8_t* report, int size) {
     }
     // Trace: on each change, the buttons and the push.
     const std::uint32_t state = mask | (static_cast<std::uint32_t>(x + 1) << 8) | (static_cast<std::uint32_t>(y + 1) << 12)
-                                | (walk ? 1u << 16 : 0u);
+                                | (walk ? 1u << 16 : 0u) | (activate_key ? 1u << 17 : 0u);
     if (s_trace && state != s_last_mask) {
         std::string held;
         for (int i = 0; i < kFirstMove; ++i) {
             if ((mask & s_actions[i].button) != 0) {
                 held += std::string(held.empty() ? "" : " ") + s_actions[i].name;
             }
+        }
+        if (activate_key) {
+            held += std::string(held.empty() ? "" : " ") + "activate ("
+                    + (activates == 0 ? "nothing here" : "the prompt") + ")";
         }
         s_mod->info("Keyboard bindings: buttons " + (held.empty() ? std::string("none") : held) + ", move "
                     + (ring ? std::string("left to the ring") : std::to_string(x) + " across " + std::to_string(y) + " back")
@@ -401,7 +449,23 @@ bool load(openrac::Mod& mod, const Bindings& buttons, bool trace, std::string& w
 
     mod.on_pad([](int port, std::uint8_t* report, int size) { on_report(port, report, size); });
     mod.on_frame([] { watch_file(); });
+    s_loaded = true;
     return true;
+}
+
+std::string prompt_key() {
+    if (!s_loaded || game::on_controller()) {
+        return "";
+    }
+    for (const int action : {kActivate, kQuickSelect}) {
+        for (int k = 0; k < kKeysEach; ++k) {
+            const int bind = s_keys[action * kKeysEach + k].load();
+            if (bind != OPENRAC_BIND_NONE) {
+                return prompt_words::key_name(openrac_bind_to_name(bind));
+            }
+        }
+    }
+    return "";
 }
 
 }  // namespace omni_controls::rac1::key_bindings

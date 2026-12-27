@@ -25,6 +25,9 @@ void add_press(int slot, std::uint32_t bits);
 void hide_presses(std::uint32_t mask, int polls);
 // Polls since `mask` was last pressed, counted from 1; 0: not in the press history.
 int press_age(std::uint32_t mask);
+// How far the player himself turned the camera last tick (the stick or the mouse; + = left), radians: never what the
+// camera does by itself, as following him. `moved`: how far the view turned since last tick, whoever turned it.
+float players_camera_turn(float moved);
 // What was decided this tick, for the trace line (" plain-jump", " exit"...).
 void note(const std::string& what);
 

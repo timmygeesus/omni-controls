@@ -28,6 +28,9 @@ typedef struct omni_disc {
     uint32_t cam_option;      /* the camera speed option, 0-2 */
     uint32_t game_mode;  /* the game's mode word: not 0 during a scene (the menus' values: rac1_numbers.h) */
 
+    uint32_t help_owner; /* level data: who shows the prompt or hint on screen, 0 for none (try_set_help_message) */
+    uint32_t prompt_text; /* level data: the text in the panel at the bottom, prompts and what people say (up to 128 bytes) */
+
     /* The camera. */
     uint32_t camera_yaw;      /* the yaw the stick is read against */
     uint32_t follow_cam;      /* the Active Camera (Vanilla) in use */
@@ -72,6 +75,8 @@ static const omni_disc k_omni_discs[] = {
         0x0015EE60u, /* frame_scale */
         0x0015EEE4u, /* cam_option */
         0x0015F6A8u, /* game_mode */
+        0x0015F674u, /* help_owner (cleared by L00 0x265558; the hero's transitions open the ring only at 0) */
+        0x0017E630u, /* prompt_text (written by L00 0x2380A8, drawn by L00 0x237B90; the same pair in all 19 levels) */
         0x00166ED8u, /* camera_yaw */
         0x00166F00u, /* follow_cam */
         0x0015F040u, /* blend_weight */
@@ -110,6 +115,8 @@ static const omni_disc k_omni_discs[] = {
         0x0015ED60u, /* frame_scale */
         0x0015EDE4u, /* cam_option */
         0x0015F5C4u, /* game_mode */
+        0x0015F594u, /* help_owner (rac1-decomp: US levels 02, 05, 12, 18) */
+        0x0017E530u, /* prompt_text (between US 0x17E478 and 0x17E660, both 0x100 under PAL's; not seen on the disc) */
         0x00166DD8u, /* camera_yaw */
         0x00166E00u, /* follow_cam */
         0x0015EF40u, /* blend_weight */

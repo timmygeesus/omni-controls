@@ -21,7 +21,7 @@
 //                 Modern stick response  gentle pushes walk him (its own file: stick_response.h)
 //   Air           Responsive movement     his air speed from a jump's start (move/air.h), steering with the stick let go;
 //                                        the packs' long jumps steered a little (1.2.576, the mod's own; move/air.h)
-//   Jumps         Higher jumps            the heights, and the double jump's push (numbers: uya.h; "Responsive jumps"
+//   Jumps         Jump height: UYA        the heights, and the double jump's push (numbers: uya.h; "Responsive jumps"
 //                                        until 1.2.549, with the take-off, edge and ceiling parts)
 //   Momentum      Jump momentum          speed kept into the double jump, out of a landing and through a hop on the
 //                                        landing tick; standing instead of skidding on landing
@@ -66,10 +66,9 @@ struct Config {
     bool crouch_waits = false;  // ...its waits (standing up once let go, a pack jump) as long on every disc
     bool throw_exits = false;   // ...the throw's ways out (jump out once the wrench has gone, run out, throw again)
     bool throw_start = false;   // ...the throw's start: from standing, running or mid-combo, UYA's quicker blend in
-    // Higher jumps (uya_jump_height): the jumps' heights and the double jump's push
+    // Jump height: UYA (uya_jump_height): the jumps' heights and the double jump's push
     bool jumps = false;
-    bool jumps_need_heli = false;      // ...only once the Heli-Pack is unlocked
-    std::uint32_t item_available = 0;  // the game's unlocked-items bytes (addresses.h)
+    std::uint32_t item_available = 0;  // the game's unlocked-items bytes (addresses.h): the water jump's glide
     // Jump momentum (keep_momentum)
     bool momentum = false;
     // Responsive wrench (uya_wrench): the combo's timing and remembered presses, the swing's lock-on turn, the hyper-strike's

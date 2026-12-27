@@ -40,10 +40,8 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetEnvironmentVariableA
 #include "rac1/enhanced_moves.h"
 #include "rac1/steer.h"
 #include "rac1/extras.h"
-#include "rac1/fix_glove_empty_sound.h"
-#include "rac1/fix_glove_throw_sound.h"
-#include "rac1/fix_hyperstrike_turn.h"
 #include "rac1/game_access.h"
+#include "rac1/other_cameras.h"
 #include "rac1/gold_switch.h"
 #include "rac1/move/pad.h"
 #include "rac1/move/run.h"
@@ -56,10 +54,12 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetEnvironmentVariableA
 #include "rac1/recorder_link.h"
 #include "rac1/stick_response.h"
 #include "rac1/mouse_aim.h"
+#include "rac1/prompt_text.h"
 #include "rac1/r2_shoot.h"
 #include "rac1/overlay.h"
 #include "rac1/keeps_target.h"
 #include "rac1/ryno.h"
+#include "rac1/water_jump_fish.h"
 #include "rac1/world_markers.h"
 #include "rac1/settings_menu.h"
 #include "rac1/lock_cam.h"
@@ -203,9 +203,7 @@ struct Options {
     // The game's camera handling: OMNI_CAMERA_UYA (Camera type Responsive Classic, and under the mod's cameras) or
     // OMNI_CAMERA_RAC1 (Classic) (move/camera.h)
     int camera = OMNI_CAMERA_UYA;
-    bool pause_classic_hyperstrike_turn = false;
-    bool fix_double_glove_throw_sound = false;
-    bool fix_glove_empty_sound = false;
+    bool water_jump_fish = false;  // Rilgar's fish and the water jump (water_jump_fish.cpp)
     // Debug
     bool trace = false;
     bool trace_frames = false;  // a line every tick, not only events and marks
@@ -296,6 +294,7 @@ struct Hooks {
     bool glide_stopped = false;  // ...the camera was touched in this glide: no more looking down
     bool cam_mouse = false;    // ...the mouse was the last to turn it (no helpers for mouse players)
     float settle_help = 0.0f;  // the angle-settles-back helper's level, 0..1
+    float players_turn = 0.0f;  // how far the stick and the mouse turned the view this tick, + = left (steer.h)
     float follow_rate = 0.0f;  // the follow's turn, radians a second (+ = left; follow_rate_next)
     int mods_cam_release = 0;    // frames of easing back after the mod's camera goes off
     gaddr follow_cam = 0;
@@ -934,6 +933,14 @@ void edit_short(openrac::gaddr at, std::int16_t value, bool always) {
 void add_press(int slot, std::uint32_t bits) { ring_press(slot, bits); }
 void hide_presses(std::uint32_t mask, int polls) { ring_hide(mask, polls); }
 int press_age(std::uint32_t mask) { return rac1::press_age(mask); }
+float players_camera_turn(float moved) {
+    if (hk.mods_cam_on) {
+        return hk.players_turn;
+    }
+    // The game's camera doesn't say what turned it: all of its turn, while the camera stick is pushed sideways.
+    constexpr float kPushed = 0.2f;
+    return std::fabs(peek<float>(pad_at(OMNI_PAD_ANALOG))) > kPushed ? moved : 0.0f;
+}
 void note(const std::string& what) { hk.decided += what; }
 }  // namespace steer
 
@@ -1135,7 +1142,7 @@ CameraStyle g_tuned_cam = k_passive_camera;  // Live camera tuning (Debug): the 
 
 // In play (on foot or not - Clank's camera turns the same way), set how fast the stick turns the
 // Active Camera (Vanilla) for the rest of this update. `cam` is the camera's moby.
-void set_camera_turn_speed(gaddr cam, float turn_scale) {
+void set_camera_turn_speed(gaddr cam) {
     const bool in_play = game::hero_in_level() && !game::in_scene();
     if (!in_play) {
         return;
@@ -1149,7 +1156,7 @@ void set_camera_turn_speed(gaddr cam, float turn_scale) {
     // and "UYA camera" (until 1.2.530: the option's gain, or UYA's for it, omni_camera_gain). Its tilt stays the game's.
     // A gain that isn't a turn (none, or not a number: the game stopping it) is left as it is.
     const bool turns = std::isfinite(game_gain) && game_gain > 0.0f;
-    const float gain = turns ? g_cam->look_turn_top * opt.look_speed * read_tick().fs / 60.0f * turn_scale : game_gain;
+    const float gain = turns ? g_cam->look_turn_top * opt.look_speed * read_tick().fs / 60.0f : game_gain;
     if (gain != game_gain) {
         cam_edit(gain_word, gain);
     }
@@ -1552,12 +1559,6 @@ void on_advance_animation(Original original) {
     struct CuesBack {
         ~CuesBack() { extras::anim_after(); }
     } cues_back;
-    if (fix_glove_throw_sound::applies()) {
-        fix_glove_throw_sound::before_advance();
-        original();
-        fix_glove_throw_sound::after_advance();
-        return;
-    }
     if (!backpedal(original)) {
         original();
     }
@@ -2568,6 +2569,7 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
     moves_cfg.edge_jump = uya_movement && mod.setting<bool>("uya_edge_jump");
     moves_cfg.jump_ceiling = uya_movement && mod.setting<bool>("uya_double_jump_ceiling");
     moves_cfg.water_jump = uya_movement && mod.setting<bool>("uya_water_jump");  // 1.2.573
+    opt.water_jump_fish = moves_cfg.water_jump && mod.setting<bool>("water_jump_fish");  // 1.2.636
     // "Pack long jump steering" (a switch until 1.2.598, both packs' since 1.2.587, owner; the Heli-Pack's alone 1.2.582-
     // 1.2.586), a player setting by itself, and "Long jump steering (degrees)" (long_jump_steer, owner 1.2.576), 0-170
     // each side, 0 off: the mod's own, not UYA's.
@@ -2823,9 +2825,6 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
 
     // The game's camera handling: UYA's but with Camera type Classic (the "UYA camera" switch until 1.2.533).
     opt.camera = camera_mode == "original" ? OMNI_CAMERA_RAC1 : OMNI_CAMERA_UYA;
-    opt.pause_classic_hyperstrike_turn = mod.setting<bool>("pause_classic_hyperstrike_turn");
-    opt.fix_double_glove_throw_sound = mod.setting<bool>("fix_double_glove_throw_sound");
-    opt.fix_glove_empty_sound = mod.setting<bool>("fix_glove_empty_sound");
 
     // "Strafe wrench throw" (quick_throw)
     extra_cfg.quick_throw = mod.setting<bool>("quick_throw");
@@ -2889,13 +2888,13 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
     // "Demo browser" (demo_browser, Debug): [ and ] play each item demo on him, named on screen.
     opt.demo_idles.browser = mod.setting<bool>("demo_browser");
 
-    // "Higher jumps" (uya_jump_height; since 1.2.551: "UYA jump height" until 1.2.527 and in 1.2.550, "UYA jumps" until
-    // 1.2.533, "Responsive jumps" until 1.2.549): the heights and the double jump's push; off / always (from the start) / heli
-    // (once the Heli-Pack is unlocked, the default)
+    // "Jump height" (uya_jump_height; since 1.2.643: "Higher jumps" 1.2.551-1.2.642, "UYA jump height" until 1.2.527 and
+    // in 1.2.550, "UYA jumps" until 1.2.533, "Responsive jumps" until 1.2.549): the heights and the double jump's push;
+    // off (Vanilla, the default) / always (UYA, from the start). A stored "heli" (UYA's once the Heli-Pack is unlocked,
+    // the default until 1.2.642; the choice is gone, owner 1.2.643) reads as Vanilla.
     {
         const std::string jumps = mod.setting<std::string>("uya_jump_height");
-        moves_cfg.jumps = jumps == "always" || jumps == "heli";
-        moves_cfg.jumps_need_heli = jumps == "heli";
+        moves_cfg.jumps = jumps == "always";
         moves_cfg.item_available = g_disc->item_available;
     }
 
@@ -3115,6 +3114,14 @@ void load_camera_tuning(openrac::Mod& mod) {
     }
 }
 
+// The service another mod asks whether the mod's own camera is on screen (other_cameras.h): a fix to the game's
+// follow camera stands aside meanwhile (the hyper-strike camera sweep's, a vanilla fix that left this mod in 1.2.642).
+void offer_camera_service(openrac::Mod& mod) {
+    static const omni_controls_camera k_service = {
+        sizeof(omni_controls_camera), [] { return tags::has(tags::Tag::PassiveCameraShown) ? 1 : 0; }};
+    mod.provide(OMNI_CONTROLS_CAMERA_SERVICE, OMNI_CONTROLS_CAMERA_SERVICE_VERSION, k_service);
+}
+
 // ==== The tags this file owns (tags.h) ====
 // Each answered by the function that decided it before tags existed, so asking the tag gives the
 // same answer at the same moment.
@@ -3147,11 +3154,12 @@ void take_level_hook(openrac::Mod& mod) {
     g_level_hooked = false;
     try {
         mod.hook<hp::Level_UpdatePlay>([](auto original) {
-            if (!g_want.level && !mods_camera_in_use()) {
-                original();
+            const bool more = g_want.level || mods_camera_in_use();
+            original();
+            prompt_text::after_level_tick();
+            if (!more) {
                 return;
             }
-            original();
             grapple_trace(0);
             grapple_trace(1);
             if (mods_camera_in_use()) {
@@ -3199,14 +3207,13 @@ void take_level_hook(openrac::Mod& mod) {
 }
 
 // Around the item update (inside the hero's update, after his matrices): the gun aims at the crosshair in the
-// strafe mode, double-jump-while-firing puts the fire button back, an empty glove's fire press is used up.
+// strafe mode, double-jump-while-firing puts the fire button back.
 void take_items_hook(openrac::Mod& mod) {
     mod.hook<hp::Hero_UpdateEquippedItems>([](auto original) {
         if (!g_want.items) {
             original();
             return;
         }
-        fix_glove_empty_sound::after_transitions();
         extras::fire_jump_restore();
         mods_view_this_tick();
         lock_cam::aim_begin();
@@ -3242,7 +3249,6 @@ void take_hero_hooks(openrac::Mod& mod) {
     mod.hook<hp::Hero_UpdateMotionInput>([](auto original) {
         if (!g_want.motion) {
             original();
-            fix_glove_empty_sound::before_transitions();  // (it asks its own switch)
             return;
         }
         if (opt.hook_update) {
@@ -3253,7 +3259,6 @@ void take_hero_hooks(openrac::Mod& mod) {
         mods_view_this_tick();  // the strafe + Square throw is aimed in extras, next
         extras::after_motion_input();
         extras::fire_jump_hide();
-        fix_glove_empty_sound::before_transitions();
     });
     mod.hook<hp::Hero_AdvanceAnimation>([](auto original) {
         if (!g_want.advance) {
@@ -3567,9 +3572,10 @@ void configure(openrac::Mod& mod) {
     opt.hook_velocity = strafe || moves_cfg.running;
 
     r2_shoot::load(opt.r2_shoot, opt.buttons.shoot);
-    fix_hyperstrike_turn::load(opt.pause_classic_hyperstrike_turn);
-    fix_glove_throw_sound::load(opt.fix_double_glove_throw_sound);
-    fix_glove_empty_sound::load(opt.fix_glove_empty_sound);
+    if (first) {
+        offer_camera_service(mod);
+    }
+    water_jump_fish::load(mod, opt.water_jump_fish, opt.trace);
     if (first) {
         lock_cam::load(mod, opt.trace, *g_disc);
     }
@@ -3625,11 +3631,10 @@ void configure(openrac::Mod& mod) {
     }
 
     // Around the item update (inside the hero's update, after his matrices): the gun aims at the
-    // crosshair in the strafe mode, double-jump-while-firing puts the fire button back, and an empty glove's
-    // fire press is used up (its transitions ran just before).
+    // crosshair in the strafe mode, double-jump-while-firing puts the fire button back.
     grapple_quiet::set_on(opt.grapple_momentum, opt.trace);
     g_want.items = opt.strafe_on || moves_cfg.fire_double_jump || extra_cfg.double_jump_throw
-                   || opt.fix_glove_empty_sound || opt.grapple_momentum || opt.suck_facing;
+                   || opt.grapple_momentum || opt.suck_facing;
     if (first) {
         take_items_hook(mod);
     }
@@ -3705,7 +3710,7 @@ void configure(openrac::Mod& mod) {
     // report and the follow camera's overrides ("Controller camera speed" sets the vanilla camera's turn speed
     // whatever else is on, 1.2.531), so they have no switch here.
     g_want.motion = movement || extra;
-    g_want.advance = movement || opt.fix_double_glove_throw_sound || extra_cfg.stance_combo;
+    g_want.advance = movement || extra_cfg.stance_combo;
     g_want.turn = strafe || moves_cfg.running || moves_cfg.wrench || opt.free_fire;
     g_want.planar = extra || opt.hook_velocity;
     g_want.approach = moves_cfg.running || moves_cfg.wrench || opt.sprint;

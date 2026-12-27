@@ -29,6 +29,10 @@ namespace omni_controls::rac1::key_bindings {
 // feature's on_pad, so they read the replaced buttons.
 bool load(openrac::Mod& mod, const Bindings& buttons, bool trace, std::string& why);
 
+// The key a prompt is answered with, by its name for a player ("E", "Left Click"): Activate's first key in the file, or
+// Quick Select's when Activate has none. "" when neither has one, on a controller, or with OpenRAC's own keys in use.
+std::string prompt_key();
+
 }  // namespace omni_controls::rac1::key_bindings
 
 #endif  // OMNI_RAC1_KEY_BINDINGS_H

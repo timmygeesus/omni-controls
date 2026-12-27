@@ -104,4 +104,18 @@ static inline float omni_long_jump_turn(float rate, float off, float asks, float
     return rate;
 }
 
+/* Is he in a flight that began with the jump out of the water (1 or 0)? `was`: last tick's answer. It lasts through the
+ * moves he makes in the air (double jump, glide, wrench, a throw, a hit) and ends in water, on ground, or on anything
+ * he holds on to. Standing, running or crouching ends it whatever the air frames say (they clear a tick late). */
+static inline int omni_water_flight(int was, int state, int mode, int air_frames) {
+    if (state == G1_STATE_WATER_JUMP) {
+        return 1;
+    }
+    if (!was || air_frames <= 0) {
+        return 0;
+    }
+    return mode == G1_MODE_JUMP || mode == G1_MODE_FALL || mode == G1_MODE_LAND || mode == G1_MODE_ATTACK
+           || mode == G1_MODE_HURT || mode == G1_MODE_ITEM_RELEASE_WAIT;
+}
+
 #endif /* OMNI_MOVE_AIR_H */

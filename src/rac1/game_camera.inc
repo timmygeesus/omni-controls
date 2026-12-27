@@ -768,6 +768,7 @@ float follow_rate_next(float rate, bool touched, bool mouse_now) {
 // What view_after_input (below) gives back.
 struct ViewStep {
     float yaw, pitch, yaw_rate, pitch_rate;
+    float players_turn; // the part of its yaw's turn the stick and the mouse made
     bool touched;       // the camera stick (past its dead zone) or the mouse turned it this tick
     bool mouse;         // ...the mouse did
     float settle_help;  // the angle-settles-back helper's level, 0..1 (settle_help_next)
@@ -837,7 +838,8 @@ ViewStep view_after_input() {
     if (opt.mouse_aim) {
         mouse_aim::turn(mouse_yaw, mouse_pitch);
     }
-    s.yaw = std::remainder(hk.view_yaw + s.yaw_rate + mouse_yaw, OMNI_TURN);
+    s.players_turn = s.yaw_rate + mouse_yaw;
+    s.yaw = std::remainder(hk.view_yaw + s.players_turn, OMNI_TURN);
     float turn = s.pitch_rate + mouse_pitch;
     if (exploring) {
         // Rift Apart's ends (1.2.376): slows over the last look_limit_ease, and from outside them (aiming
@@ -1630,6 +1632,7 @@ void mods_cam_begin(gaddr cam) {
     }
     hk.view_pitch = std::fmax(g_cam->tilt_down, std::fmin(g_cam->tilt_up, hk.view_pitch));
     hk.view_yaw_rate = hk.view_pitch_rate = 0.0f;
+    hk.players_turn = 0.0f;
 }
 
 // This tick's stick, mouse and helpers into the view's angles, and the timers that go by them (how long the camera
@@ -1642,6 +1645,7 @@ void mods_cam_take_input() {
     hk.view_pitch = next.pitch;
     hk.settle_help = next.settle_help;
     hk.follow_rate = next.follow_rate;
+    hk.players_turn = next.players_turn;
     hk.glide_blend = next.glide_blend;
     if (opt.trace) {
         static bool was_way = false;
@@ -2552,7 +2556,6 @@ void follow_camera_hook(Original original, gaddr cam) {
     hk.follow_ran = true;  // (the camera handover log)
     lock_cam::set_game_camera(level_at(g_disc->game_camera));
     mods_cam_before_update(cam);
-    const float turn_scale = fix_hyperstrike_turn::turn_scale(cam);
     undo_cam_edits();
     const bool uya = uya_camera_on();
     if (uya) {
@@ -2589,5 +2592,5 @@ void follow_camera_hook(Original original, gaddr cam) {
     }
     camera_trace(cam);
 
-    set_camera_turn_speed(cam, turn_scale);  // "Camera speed" (always, 1.2.531)
+    set_camera_turn_speed(cam);  // "Camera speed" (always, 1.2.531)
 }

@@ -135,12 +135,13 @@ bool air_steer_state(int st) {
     }
 }
 bool s_air_steer_on = false;  // this movement steers as UYA does
-float s_long_way = 0.0f;      // a pack's long jump: the way he took off (long_jump_steer)
+float s_long_way = 0.0f;      // a pack's long jump: the way he took off, turned with the player's camera (long_jump_steer)
+float s_long_view = 0.0f;     // ...the camera's way last tick
 omni_long_jump_stick s_long_stick{};  // ...where the stick asked him to be
 float s_long_rate = 0.0f;     // ...how fast he turns off it now, radians a second
 bool s_long_flies = false;    // ...he has left the ground (until then the game turns him to the stick)
 
-// ======== Jumps (Higher jumps; take-off, edge, ceiling: Responsive movement) ========
+// ======== Jumps (Jump height; take-off, edge, ceiling: Responsive movement) ========
 
 // The Heli-Pack is his: the game's unlocked-items bytes, the same the glide checks.
 bool heli_unlocked() {
@@ -148,19 +149,13 @@ bool heli_unlocked() {
            && peek<std::uint8_t>(game::mod().relocate(s_cfg.item_available) + G1_ITEM_HELI_PACK) != 0;
 }
 
-// UYA's jump heights apply now: the setting's "from the start", or "after the Heli-Pack" once the
-// game has it unlocked.
+// UYA's jump heights apply now: Jump height is UYA (from the start; until 1.2.642 a choice waited for the Heli-Pack).
+// Else the heights and the double jump's push are vanilla's, the Thruster-Pack's stronger push included.
 bool uya_jumps_now() {
-    if (!s_cfg.jumps) {
-        return false;
-    }
-    if (!s_cfg.jumps_need_heli) {
-        return true;
-    }
-    return heli_unlocked();
+    return s_cfg.jumps;
 }
 
-// On a jump's first tick, before any physics: UYA's heights and ramp (Higher jumps) and its takeoff (Responsive
+// On a jump's first tick, before any physics: UYA's heights and ramp (Jump height: UYA) and its takeoff (Responsive
 // movement), where the game set its usual ones (other jumps that share the state keep theirs).
 void jump_entry(int st, bool first, const omni_tick& t) {
     const bool heights = uya_jumps_now();
@@ -221,7 +216,7 @@ bool ceiling_overhead() {
 }
 
 bool s_push_pending = false;  // the double jump's push to change after this movement
-bool s_push_uya = false;      // ...to UYA's (Higher jumps), else rac1's own (cut sooner under a ceiling only)
+bool s_push_uya = false;      // ...to UYA's (Jump height: UYA), else rac1's own (cut sooner under a ceiling only)
 bool s_push_late = false;     // ...past UYA's window: rac1's push taken away
 bool s_push_full = false;     // rac1 pushes with the pack
 bool s_push_ceiling = false;  // something over his head (UYA cuts the push sooner)
@@ -471,7 +466,9 @@ float long_jump_limit(int st) {
 // The packs' long jumps (move/wrench.h's table: the Heli-Pack's, the Thruster-Pack's) steered a little. The game turns him
 // toward the stick on the take-off ticks only, then holds: the Heli-Pack's his velocity, the Thruster-Pack's his
 // facing. So he and his velocity are turned together before the game's own movement, measured from the way he left
-// the ground.
+// the ground. The player turning the camera turns that way with it (1.2.637, owner: pushing forward and turning the camera
+// turns him): the limit is the stick's alone, so he follows the camera as far as it is turned. The camera's own
+// following him doesn't count, or the stick held to a side would turn him on and on.
 void long_jump_steer(int st, bool first, const omni_tick& t) {
     const float limit = long_jump_limit(st);
     if (limit <= 0.0f || !normal_ground()) {
@@ -486,6 +483,7 @@ void long_jump_steer(int st, bool first, const omni_tick& t) {
     if (!s_long_flies) {
         s_long_flies = true;
         s_long_way = facing;
+        s_long_view = peek<float>(game::level_at(game::disc().camera_yaw));
         s_long_rate = 0.0f;
         s_long_stick = {};
     }
@@ -493,8 +491,11 @@ void long_jump_steer(int st, bool first, const omni_tick& t) {
         return;  // landing: the game's own
     }
     const float dt = t.ft;
+    const float view = peek<float>(game::level_at(game::disc().camera_yaw));
+    s_long_way = omni_wrap_angle(s_long_way + steer::players_camera_turn(omni_wrap_angle(view - s_long_view)));
+    s_long_view = view;
     const float off = omni_wrap_angle(facing - s_long_way);
-    const float view = peek<float>(game::level_at(game::disc().camera_yaw)), push = peek<float>(hero_at(OMNI_HERO_STICK));
+    const float push = peek<float>(hero_at(OMNI_HERO_STICK));
     const float asks = omni_long_jump_asks(&s_long_stick, omni_wrap_angle(view - s_long_way),
                                            omni_wrap_angle(peek<float>(hero_at(OMNI_HERO_MOVE_YAW)) - view), push);
     s_long_rate = omni_long_jump_turn(s_long_rate, off, asks, push, limit, dt);
@@ -525,7 +526,7 @@ void before_movement(int st, bool on, bool first, bool strafe_landing, const omn
     s_air_steer_on = s_cfg.air_steer && air_steer_state(st) && normal_ground();
 
     // The double jump's push, in rac1's window: his speed before rac1's push, his height above the takeoff, and
-    // what the push should be instead (uya.h): UYA's (Higher jumps) or rac1's, with the pack or without, cut sooner
+    // what the push should be instead (uya.h): UYA's (Jump height: UYA) or rac1's, with the pack or without, cut sooner
     // under a ceiling, over past UYA's window (as long on every disc) (Responsive movement).
     const bool push_uya = uya_jumps_now();
     if (st == G1_STATE_DOUBLE_JUMP && (push_uya || s_cfg.jump_ceiling || s_cfg.push_time) && normal_ground()) {
