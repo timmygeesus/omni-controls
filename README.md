@@ -47,6 +47,11 @@ camera, and target reticles drawn on their enemies.
 The Modified Suck Cannon, gold weapon reaches and Devastator missiles passing other enemies are PAL
 only for now.
 
+## UYA features
+
+Features based on UYA aim to match it one to one. They use UYA's own numbers and have been checked
+carefully, so they most likely do, but I can't guarantee an exact match.
+
 ## Installing
 
 In the OpenRAC launcher's Mods tab: **Add from a link** with this repository's address, or
