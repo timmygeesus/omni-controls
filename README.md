@@ -8,6 +8,9 @@ A lot of time has gone into the small things: where each weapon and the wrench a
 in and out when you aim, how quickly Ratchet answers the stick. I want it to feel natural, as if the game
 was always meant to play this way. I'm still tweaking it.
 
+Nearly every feature can be turned off or changed to your liking. Have a look through the in-game
+settings: there's a lot in there to make it your own.
+
 **A quick look at the main features. There's a lot more to find: see [Every feature](#every-feature) below.**  
 *Filmed in version 1.2.646, so some features may have changed since.*
 
