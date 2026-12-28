@@ -329,6 +329,14 @@
       "description": "Modern and Passive cameras: wall jumping, the camera's height follows Ratchet up (and down) at once, as the vanilla camera does, until he lands. Off: it holds his take-off height as in any jump."
     },
     {
+      "key": "camera_ledge_follow",
+      "name": "Camera follows ledge climbs",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "Modern and Passive cameras: hanging on a ledge and jumping up off it, the camera's height follows Ratchet at once, as the vanilla camera does, until he lands. Off: it holds the height of the floor he jumped from."
+    },
+    {
       "key": "camera_smooth_height",
       "name": "Smooth camera height",
       "section": "Camera",

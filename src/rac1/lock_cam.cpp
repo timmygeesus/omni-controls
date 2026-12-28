@@ -1947,7 +1947,16 @@ void throw_aim_begin() {
 
     // The shared rule at the wrench's range: what the crosshair is on within 8 units, else the
     // crosshair's line exactly 8 units out (in an empty room it turns round right on the crosshair).
-    const CrosshairPoint aim = crosshair_point(s_view, from, OMNI_AIM_DISTANCE_WRENCH);
+    CrosshairPoint aim = crosshair_point(s_view, from, OMNI_AIM_DISTANCE_WRENCH);
+    // ...and, as every weapon with a lock-on cone (1.2.670, owner: "it needs to follow the same logic"): at the enemy
+    // the crosshair is red on (crosshair_enemy: the cone's nearest to the line), its aim point.
+    const CrosshairEnemy locked = crosshair_enemy(g1_weapon_by_item(G1_ITEM_WRENCH), G1_ITEM_WRENCH);
+    if (locked.moby != 0) {
+        for (int i = 0; i < 3; ++i) {
+            aim.point[i] = locked.point[i];
+        }
+        aim.hit = "the lock-on cone's enemy";
+    }
     const float dir[3] = {aim.point[0] - from[0], aim.point[1] - from[1], aim.point[2] - from[2]};
     const float yaw = std::atan2(dir[1], dir[0]);
     const float pitch = std::atan2(dir[2], std::fmax(std::sqrt(dir[0] * dir[0] + dir[1] * dir[1]), 1e-4f));

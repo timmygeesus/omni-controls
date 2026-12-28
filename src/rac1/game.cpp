@@ -173,6 +173,7 @@ struct Options {
     bool floor_follow = false;     // "Camera follows the ground under him" (floor_under, 1.2.380)
     bool glide_look = false;       // "Camera looks down while gliding" (glide_look_pitch, 1.2.385)
     bool wall_jump_follow = false; // "Camera follows wall jumps" (k_camera_moves' to_landing, 1.2.600)
+    bool ledge_follow = false;     // "Camera follows ledge climbs" (k_camera_moves' ledge line, 1.2.669)
     bool move_helpers = false;     // "Camera helpers by his move" (k_camera_moves, 1.2.602)
     bool fixed_views = false;      // "Camera stays on in fixed-direction views" (k_replaced_cameras' 14, 1.2.603)
     // "Camera closest distance" (camera_least_distance, 1.2.606): a wall never brings the mod's camera closer to the
@@ -663,6 +664,7 @@ struct CameraMove {
     bool settle;
     float CameraStyle::*rise;
     float CameraStyle::*rise_time;
+    bool Options::*on = nullptr;  // the line's own setting (off: the next line for the move counts); null: always
 };
 constexpr int kAnyMove = -1;
 constexpr CameraMove k_camera_moves[] = {
@@ -695,8 +697,15 @@ constexpr CameraMove k_camera_moves[] = {
     {G1_MODE_SWIM, kAnyMove, "swimming", MoveTurn::Stick, MoveHeight::Follow, false, true, true, nullptr, nullptr},
     {G1_MODE_SWIM_UNDER, kAnyMove, "swimming under water", MoveTurn::Stick, MoveHeight::Follow, false, true, true, nullptr,
      nullptr},
-    // Hanging on a ledge: the stick shimmies him along it.
-    {G1_MODE_LEDGE, kAnyMove, "a ledge", MoveTurn::None, MoveHeight::Hold, false, true, true, nullptr, nullptr},
+    // Hanging on a ledge: the stick shimmies him along it. Vanilla's camera stops holding the take-off height the tick
+    // his mode is neither a jump nor a fall (rac1-decomp CamAttach_UpdateMode: modes 1 and 2 go to 0, "follows it"), so
+    // it comes up to him as he hangs; the jump up off the ledge then holds from there, not from the floor below
+    // (1.2.669, owner: the camera stayed behind): here the height follows him from the grab till he lands.
+    {G1_MODE_LEDGE, kAnyMove, "a ledge", MoveTurn::None, MoveHeight::Follow, true, true, true, nullptr, nullptr,
+     &Options::ledge_follow},
+    // ...with "Camera follows ledge climbs" off, as until 1.2.668.
+    {G1_MODE_LEDGE, kAnyMove, "a ledge (height held)", MoveTurn::None, MoveHeight::Hold, false, true, true, nullptr,
+     nullptr},
     // The Swingshot: the stick swings him on the rope.
     {G1_MODE_GRAPPLE, kAnyMove, "the Swingshot's pull", MoveTurn::None, MoveHeight::Hold, false, true, true, nullptr,
      nullptr},
@@ -711,14 +720,15 @@ constexpr CameraMove k_plain_move = {kAnyMove, kAnyMove, "a move with no line (t
 constexpr CameraMove k_move_as_before = {kAnyMove, kAnyMove, "a move with no line (as a jump)", MoveTurn::None,
                                          MoveHeight::Hold, false, true, true, nullptr, nullptr};
 
+bool camera_move_on(const CameraMove& line) { return line.on == nullptr || opt.*(line.on); }
 const CameraMove& camera_move_for(int mode, int st) {
     for (const CameraMove& line : k_camera_moves) {
-        if (line.mode == kAnyMove && line.state == st) {
+        if (line.mode == kAnyMove && line.state == st && camera_move_on(line)) {
             return line;
         }
     }
     for (const CameraMove& line : k_camera_moves) {
-        if (line.state == kAnyMove && line.mode == mode) {
+        if (line.state == kAnyMove && line.mode == mode && camera_move_on(line)) {
             return line;
         }
     }
@@ -2523,6 +2533,7 @@ void settle_needs(const extras::Config& extra_cfg, throw_swing::Amounts& pose_am
         {&opt.move_helpers, &passive_camera_on},             // Camera helpers by his move: the same
         {&opt.fixed_views, &opt.every_move},                 // Camera stays on in fixed-direction views: Always-on camera
         {&opt.wall_jump_follow, &passive_camera_on},        // Camera follows wall jumps: one of the mod's cameras
+        {&opt.ledge_follow, &passive_camera_on},            // Camera follows ledge climbs: the same
         {&opt.follow_on, &modern_camera_on},                // Camera follows his running: the Modern camera
         {&opt.stretch, &modern_camera_on},                  // Camera distance stretches with his running: the Modern camera
         {&opt.explore_framing, &passive_camera_on},          // Camera sits closer when not aiming: the same
@@ -2793,6 +2804,8 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
     opt.glide_look = mod.setting<bool>("camera_glide_look");
     // "Camera follows wall jumps" (camera_wall_jump_follow, 1.2.600): Modern and Passive, aiming or not.
     opt.wall_jump_follow = mod.setting<bool>("camera_wall_jump_follow");
+    // "Camera follows ledge climbs" (camera_ledge_follow, 1.2.669): Modern and Passive.
+    opt.ledge_follow = mod.setting<bool>("camera_ledge_follow");
     opt.smooth_height = mod.setting<bool>("camera_smooth_height");
     opt.soft_walls = mod.setting<bool>("camera_soft_walls");
     opt.shot_glide = mod.setting<bool>("shot_camera_glide");
@@ -3414,6 +3427,9 @@ std::string settings_summary(openrac::Mod& mod, bool strafe, bool extra, const t
     }
     if (opt.wall_jump_follow) {
         summary += ". Camera follows wall jumps";
+    }
+    if (opt.ledge_follow) {
+        summary += ". Camera follows ledge climbs";
     }
     if (opt.smooth_height) {
         summary += ". Camera height moves smoothly";

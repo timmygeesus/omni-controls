@@ -188,9 +188,11 @@ void air_height_step() {
 // L00 0x2E65B0: the take-off height's hold ends at the first kick, eased in over 10 ticks): the lines of
 // k_camera_moves with to_landing (their own table k_height_follow_moves until 1.2.602).
 constexpr float kMoveFollowTime = 10.0f / 60.0f;  // vanilla's 10 ticks
+// A line with its own setting (`on`: the ledge, 1.2.669) is in the table only while that is on; the others go by
+// "Camera follows wall jumps".
 const CameraMove* height_follow_move() {  // (its own setting: asked of the table itself)
     const CameraMove& move = camera_move_for(control_mode(), state());
-    return move.to_landing ? &move : nullptr;
+    return move.to_landing && (move.on != nullptr || opt.wall_jump_follow) ? &move : nullptr;
 }
 
 // Trace: his move's line, each time it changes (which helpers the camera has now).
@@ -216,13 +218,13 @@ void move_trace() {
 // (hk.move_follow). It begins in the move and stays till he lands (the fall after the last kick too).
 void move_follow_step() {
     move_trace();
-    const CameraMove* move = opt.wall_jump_follow ? height_follow_move() : nullptr;
+    const CameraMove* move = height_follow_move();
     if (move != nullptr) {
         if (!hk.move_following && opt.trace) {
             trace_event(std::string("camera: its height follows him, ") + move->name);
         }
         hk.move_following = true;
-    } else if (!opt.wall_jump_follow || !in_the_air()) {
+    } else if (!in_the_air()) {
         hk.move_following = false;
     }
     if (!hk.move_following) {

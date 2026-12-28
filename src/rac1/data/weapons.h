@@ -728,7 +728,7 @@ constexpr float OMNI_AIM_DISTANCE_WRENCH = 8.0f;
 // clang-format off
 inline constexpr G1Weapon k_g1_weapons[] = {
     // name            item                class  crosshair              colour               aim               marks                                                     red    reach  gold   demo  (looks for, marker: when not enemies, homing)
-    {"Wrench",         G1_ITEM_WRENCH,     0x47,  G1_RETICLE_WRENCH,     G1_COLOUR_WRENCH,    G1_AIM_LEVEL,     G1_MARK_NO_AMMO,                                          true,  8.4f,  0.0f,  G1_DEMO_NONE},
+    {"Wrench",         G1_ITEM_WRENCH,     0x47,  G1_RETICLE_WRENCH,     G1_COLOUR_WRENCH,    G1_AIM_LEVEL,     G1_MARK_NO_AMMO | G1_MARK_PLAYER_CONE,                    true,  8.4f,  0.0f,  G1_DEMO_NONE},
     {"Suck Cannon",    G1_ITEM_SUCK_CANNON, 0x351, G1_RETICLE_SUCK_CANNON, G1_COLOUR_RED,      G1_AIM_CROSSHAIR, G1_MARK_CROSSHAIR_TARGET | G1_MARK_TARGET_MARKER | G1_MARK_AMMO_HELD | G1_MARK_HAS_GOLD | G1_MARK_TARGETS_ANY | G1_MARK_PLAYER_CONE, true,  60.0f, 0.0f,  G1_DEMO_NONE, G1_LOOKS_FOR_ENEMIES, G1_MARKER_HOMING, 0.0f, 0.0f, G1_OUTSIDE_FACING},
     {"Bomb Glove",     G1_ITEM_BOMB_GLOVE, 0xC0,  G1_CROSSHAIR_NONE,     0,                   G1_AIM_LEVEL,     G1_MARK_THROW_SOUND | G1_MARK_HAS_GOLD | G1_MARK_GLOVE_RELEASE | G1_MARK_AIMS_WITH_LOOK | G1_MARK_PICKS_ENEMY | G1_MARK_GLOVE_FIRE,                true,  8.5f,  11.0f, G1_DEMO_NONE, G1_LOOKS_FOR_OWN_LOCK},
     {"Devastator",     G1_ITEM_DEVASTATOR, 0x9D,  G1_RETICLE_DEVASTATOR, G1_COLOUR_DARK_RED,  G1_AIM_CROSSHAIR, G1_MARK_LOCKS_ON|G1_MARK_CROSSHAIR_TARGET | G1_MARK_HAS_GOLD | G1_MARK_TARGETS_ANY | G1_MARK_PLAYER_CONE, true,  70.0f, 0.0f,  G1_DEMO_NONE, G1_LOOKS_FOR_ENEMIES, G1_MARKER_HOMING, 0.0f, 0.0f},
