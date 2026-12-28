@@ -4,9 +4,9 @@ An OpenRAC mod for Ratchet & Clank (PS2, PAL and NTSC-U) that makes the first ga
 the later ones. Almost every feature has its own setting. Made for a controller; keyboard and mouse
 work too.
 
-It's more than a new set of buttons. A lot of time has gone into the small things: where each weapon and
-the wrench aim, how the camera moves in and out when you aim, how quickly Ratchet answers the stick, and
-matching UYA's control timings. I'm still tuning it.
+A lot of time has gone into the small things: where each weapon and the wrench aim, how the camera moves
+in and out when you aim, how quickly Ratchet answers the stick. I want it to feel natural, as if the game
+was always meant to play this way. I'm still tweaking it.
 
 **A quick look at the main features. There's a lot more to find: see [Every feature](#every-feature) below.**  
 *Filmed in version 1.2.646, so some features may have changed since.*
