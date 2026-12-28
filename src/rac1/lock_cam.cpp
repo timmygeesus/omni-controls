@@ -1337,6 +1337,23 @@ void crosshair_tick() {
     }
 }
 }  // namespace
+openrac::gaddr crosshair_enemy_now(float point[3]) {
+    const int id = peek<std::int32_t>(hero_at(OMNI_HERO_ITEM_ID));
+    const G1Weapon* w = game::ready_item() != 0 ? g1_weapon_by_item(id) : nullptr;
+    // As crosshair_tick's rule for s_enemy, less what is only the picture's (the red crosshair's own setting).
+    if (w == nullptr || !w->turns_red || w->crosshair == G1_CROSSHAIR_NONE || !loaded(w)
+        || !(g1_looks_for(w) == G1_LOOKS_FOR_ENEMIES || targets_by_crosshair(w))) {
+        return 0;
+    }
+    const CrosshairEnemy found = crosshair_enemy(w, id);
+    if (found.moby == 0) {
+        return 0;
+    }
+    game::peek3(found.moby + OMNI_MOBY_POS, point);
+    point[2] += aim_height(found.moby);
+    return found.moby;
+}
+
 void crosshair_held() {
     crosshair_tick();  // the same tick count: it neither grows nor shrinks while held
 }

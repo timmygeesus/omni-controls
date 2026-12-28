@@ -831,8 +831,10 @@ ViewStep view_after_input() {
         const float dt = tick_seconds();
         const float ticks = std::fmax(1.0f, (aiming ? g_cam->aim_turn_time : g_cam->look_turn_time) / dt);  // to full
         const float yaw_top = g_cam->look_turn_top * speed * dt, pitch_top = g_cam->look_tilt_top * speed * dt;
-        s.yaw_rate = turn_rate_step(hk.view_yaw_rate, ax * yaw_top, yaw_top / ticks);
-        s.pitch_rate = turn_rate_step(hk.view_pitch_rate, -by * pitch_top, pitch_top / ticks);
+        // Aim assist's slowdown (aim_assist.h): his own turn is slower with the crosshair on or near an enemy.
+        const float assist = aiming ? aim_assist::turn_scale() : 1.0f;
+        s.yaw_rate = turn_rate_step(hk.view_yaw_rate, ax * yaw_top * assist, yaw_top / ticks);
+        s.pitch_rate = turn_rate_step(hk.view_pitch_rate, -by * pitch_top * assist, pitch_top / ticks);
     }
     float mouse_yaw = 0.0f, mouse_pitch = 0.0f;
     if (opt.mouse_aim) {
@@ -855,6 +857,17 @@ ViewStep view_after_input() {
     s.pitch = std::fmax(g_cam->tilt_down, std::fmin(g_cam->tilt_up, hk.view_pitch + turn));
     s.mouse = mouse_yaw != 0.0f || mouse_pitch != 0.0f;
     s.touched = x != 0.0f || y != 0.0f || s.mouse;
+    // Aim assist's pull (aim_assist.h): while he pushes either stick, the view turns a share of the way the enemy by
+    // the crosshair moved across it. Not his own turn (players_turn), and never with both sticks at rest.
+    if (in_aiming()) {
+        constexpr float kPushed = 0.2f;
+        const float mx = peek<float>(pad_at(OMNI_PAD_MOVE_STICK)), my = peek<float>(pad_at(OMNI_PAD_MOVE_STICK + 4));
+        float pull_yaw = 0.0f, pull_pitch = 0.0f;
+        if ((x != 0.0f || y != 0.0f || mx * mx + my * my > kPushed * kPushed) && aim_assist::pull(pull_yaw, pull_pitch)) {
+            s.yaw = std::remainder(s.yaw + pull_yaw, OMNI_TURN);
+            s.pitch = std::fmax(g_cam->tilt_down, std::fmin(g_cam->tilt_up, s.pitch + pull_pitch));
+        }
+    }
     // The angle settles back: the pitch eases toward g_cam->settle_pitch by the helper's level.
     s.settle_help = settle_help_next(s.touched, s.mouse);
     if (s.settle_help > 0.0f) {

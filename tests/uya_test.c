@@ -5,6 +5,7 @@
  * literals, its comment).
  */
 #include "expect.h"
+#include "rac1/move/aim_assist.h"
 #include "rac1/move/air.h"
 #include "rac1/move/view_ease.h"
 #include "rac1/move/wrench.h"
@@ -339,6 +340,37 @@ int main(void) {
             EXPECT_NEAR(omni_view_near(over, feet, 1.4f), 0.6, 1e-6);
             EXPECT_NEAR(omni_view_near(under, feet, 1.4f), 0.5, 1e-6);
         }
+    }
+
+    // The aim assist (move/aim_assist.h).
+    {
+        const float to[3] = {10.0f, 0.0f, 0.0f};
+        const float left[3] = {0.0f, 0.1f, 0.0f}, up[3] = {0.0f, 0.0f, 0.2f}, away[3] = {0.5f, 0.0f, 0.0f};
+        const float high[3] = {3.0f, 0.0f, 4.0f};
+        float yaw, pitch;
+        // The slowdown: off (share 0) changes nothing; a full share leaves what `most` doesn't take.
+        EXPECT_NEAR(omni_aim_assist_scale(0.0f, 0.8f), 1.0, 1e-9);
+        EXPECT_NEAR(omni_aim_assist_scale(1.0f, 0.8f), 0.2, 1e-6);
+        EXPECT_NEAR(omni_aim_assist_scale(0.5f, 0.8f), 0.6, 1e-6);
+        // A thing 10 ahead moving 0.1 to the left turns 0.01 left; 0.2 up, 0.02 up; straight away, not at all.
+        omni_aim_assist_turn(to, left, &yaw, &pitch);
+        EXPECT_NEAR(yaw, 0.01, 1e-7);
+        EXPECT_NEAR(pitch, 0.0, 1e-7);
+        omni_aim_assist_turn(to, up, &yaw, &pitch);
+        EXPECT_NEAR(yaw, 0.0, 1e-7);
+        EXPECT_NEAR(pitch, 0.02, 1e-7);
+        omni_aim_assist_turn(to, away, &yaw, &pitch);
+        EXPECT_NEAR(yaw, 0.0, 1e-7);
+        EXPECT_NEAR(pitch, 0.0, 1e-7);
+        // One above the view's line going straight away on the flat sinks toward it: 3 ahead and 4 up, 0.5 out,
+        // -4 x 0.5 / 25.
+        omni_aim_assist_turn(high, away, &yaw, &pitch);
+        EXPECT_NEAR(pitch, -0.08, 1e-6);
+        // The pull: its share of the turn, capped either way; off, none.
+        EXPECT_NEAR(omni_aim_assist_pull(0.01f, 0.4f, 0.02f), 0.004, 1e-7);
+        EXPECT_NEAR(omni_aim_assist_pull(0.1f, 1.0f, 0.02f), 0.02, 1e-7);
+        EXPECT_NEAR(omni_aim_assist_pull(-0.1f, 1.0f, 0.02f), -0.02, 1e-7);
+        EXPECT_NEAR(omni_aim_assist_pull(0.1f, 0.0f, 0.02f), 0.0, 1e-9);
     }
 
     // The hyper-strike: nothing changes at 60 Hz, where both count 9 and 14.

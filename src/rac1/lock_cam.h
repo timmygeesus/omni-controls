@@ -96,6 +96,13 @@ bool crosshair_aim(int item_id, CrosshairAim& out);
 // cone of the line from the eye, within the item's reach from his middle, with no level face between the eye and
 // it (G1_CONE_WALL_SLACK). The same on any screen's shape.
 int cone_enemies(int item_id, openrac::gaddr* out, int max, float* off = nullptr);
+// The enemy the crosshair of the item in hand is on now, by the view shown: the very pick its red crosshair, its target
+// reticle and its crosshair targeting take (crosshair_enemy: the first enemy in its lock-on cone, the player's setting
+// for a G1_MARK_PLAYER_CONE weapon; with no cone, what the crosshair's line is right on), and where on it weapons aim.
+// 0: none, or a weapon whose crosshair looks for no enemy, or one that can't turn red now (out of ammo). Whatever the
+// pictures' own settings (the red crosshair off, the reticles hidden): what it answers is who is aimed at. For aim
+// assist (aim_assist.cpp).
+openrac::gaddr crosshair_enemy_now(float point[3]);
 // "Mouse lock-on cone" and "Controller lock-on cone" (mouse_lock_on_cone / controller_lock_on_cone, owner 1.2.561; the
 // controller's an on/off 1.2.478-1.2.560): the lock-on cone, degrees, of every G1_MARK_PLAYER_CONE weapon (the Blaster,
 // Devastator, Suck Cannon, Walloper) with the keyboard and mouse / on a controller (game::on_controller); 0 the line

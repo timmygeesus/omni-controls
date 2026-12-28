@@ -20,6 +20,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetEnvironmentVariableA
                                                                                unsigned long);
 #endif
 #include "rac1/game.h"
+#include "rac1/aim_assist.h"
 
 #include <algorithm>
 #include <cmath>
@@ -182,6 +183,9 @@ struct Options {
     // soft_wall_step, wall_room_ahead. 0: in at once / no look ahead, as before.
     float wall_in = 0.0f, wall_ahead = 0.0f;
     bool fixed_way = false;        // "Camera turns to the game's fixed views" (k_replaced_cameras' `way`, 1.2.609)
+    // "Aim assist slowdown (%)" and "Aim assist pull (%)" (aim_assist_slowdown, aim_assist_pull; 0..1, 0 off; 1.2.647):
+    // aim_assist.h.
+    float assist_slowdown = 0.0f, assist_pull = 0.0f;
     bool wall_from_him = false;    // "Wall test from Ratchet" (camera_wall_from_him, 1.2.610: wall_from)
     bool smooth_height = false;    // "Camera height moves smoothly" (look_z_step, 1.2.387)
     bool soft_walls = false;       // "Camera eases round walls" (soft_wall_room / soft_wall_step, 1.2.389)
@@ -2787,6 +2791,9 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
     opt.wall_from_him = mod.setting<bool>("camera_wall_from_him");  // (1.2.610)
     opt.fixed_way = mod.setting<bool>("camera_takes_fixed_way");  // (1.2.609; needs fixed_views: replaced_camera)
     opt.exact_copy = mod.setting<bool>("camera_exact_copy");  // (1.2.607)
+    // "Aim assist slowdown (%)", "Aim assist pull (%)" (1.2.647): aim_assist.h. 0: off.
+    opt.assist_slowdown = share_of_100(mod.setting<int>("aim_assist_slowdown"));
+    opt.assist_pull = share_of_100(mod.setting<int>("aim_assist_pull"));
     // "Wall pull-in time", "Wall look-ahead" (hundredths of a second; 1.2.608)
     opt.wall_in = static_cast<float>(std::clamp(mod.setting<int>("camera_wall_in_time"), 0, 50)) * 0.01f;
     opt.wall_ahead = static_cast<float>(std::clamp(mod.setting<int>("camera_wall_look_ahead"), 0, 100)) * 0.01f;
@@ -3168,6 +3175,9 @@ void take_level_hook(openrac::Mod& mod) {
                 shot_camera_tick();
                 write_pending_view();
                 handover_log_tick();
+                // Aim assist chooses its enemy for the next tick's camera step (aim_assist.h).
+                aim_assist::after_level_tick(in_aiming() && hk.mods_view_shown && hk.blend_w >= 0.999f, hk.mods_view,
+                                             tick_seconds());
             }
             water_by_the_view();  // (asks for itself: once more after the view is given back)
             lock_cam::set_reticle_queue(level_at(g_disc->reticle_queue));
@@ -3585,6 +3595,7 @@ void configure(openrac::Mod& mod) {
     lock_cam::set_crosshair_targeting(G1_ITEM_DEVASTATOR, opt.devastator_crosshair_aim);
     lock_cam::set_crosshair_targeting(G1_ITEM_SUCK_CANNON, opt.suck_crosshair_aim);
     lock_cam::set_cones(opt.mouse_cone, opt.pad_cone);
+    aim_assist::set(opt.assist_slowdown, opt.assist_pull, opt.trace);
     lock_cam::set_target_objects(opt.target_objects);
     world_markers::set_opacity(opt.crosshair_opacity, opt.reticle_opacity);
     world_markers::set_hidden(opt.reticles != lock_cam::Reticles::Shown);

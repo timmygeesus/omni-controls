@@ -124,6 +124,7 @@ Interactive Entertainment or Insomniac Games.
 - Aim view: Centred or Over the shoulder, with Swap side
 - Aim distance: UYA, Normal or Close
 - Controller camera speed and aim speed
+- Aim assist on a controller: the aim camera slows on the enemy under the crosshair and follows it a little
 - Mouse look and mouse aim speed
 - The Visibomb's view glides in from the camera
 

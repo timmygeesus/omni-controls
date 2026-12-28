@@ -2,7 +2,7 @@
   "format": 2,
   "id": "omni-controls",
   "name": "Omni Controls",
-  "version": "1.2.646",
+  "version": "1.2.649",
   "author": "Omni Controls",
   "description": "Controls between vanilla Ratchet & Clank and the modern games: UYA's movement, jumps, wrench and camera, strafing, the Modern camera and aim camera, crosshairs, a second fire button, quick wrench throws, Ready (a half crouch you can move in, with its throw, pack jumps and sprint), and the modified Blaster, Devastator, R.Y.N.O., Bomb Glove and Suck Cannon. Each one can be set on its own.",
   "license": "GPL-3.0-or-later",
@@ -284,6 +284,28 @@
       "max": 200,
       "section": "Omni Controls Settings",
       "description": "How fast the controller's stick turns the aim camera. 100 = Controller camera speed's 100. Default: 100."
+    },
+    {
+      "key": "aim_assist_slowdown",
+      "multiplayer": "own",
+      "name": "Aim assist slowdown (%)",
+      "type": "int",
+      "default": 40,
+      "min": 0,
+      "max": 100,
+      "section": "Omni Controls Settings",
+      "description": "On a controller, the aim camera turns slower while the crosshair is on an enemy, so it is easier to stay on it. The enemy is the one the crosshair turns red on (Controller lock-on cone). 100: a fifth of the usual speed. Shots and lock-on are unchanged. 0: off. Needs the Aim camera. Default: 40."
+    },
+    {
+      "key": "aim_assist_pull",
+      "multiplayer": "own",
+      "name": "Aim assist pull (%)",
+      "type": "int",
+      "default": 40,
+      "min": 0,
+      "max": 100,
+      "section": "Omni Controls Settings",
+      "description": "On a controller, while you push either stick the aim camera follows the enemy the crosshair is on by this share of its movement across the screen, as you strafe or it moves. It never turns the camera with both sticks at rest. Shots and lock-on are unchanged. 0: off. Needs the Aim camera. Default: 40."
     },
     {
       "key": "aim_mouse_sensitivity",
