@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Ratchet's body poses (throw_swing.h): the throw swing, the Sprint animation and the everyday
-// crouch face. All three turn his joints with hero_set_joints, in one list.
+// Ratchet's body poses (throw_swing.h): the throw swing, the Sprint animation, the everyday
+// crouch face and the left hand's hold on a two-handed weapon. All turn his joints with hero_set_joints, in one list.
 //
 // The throw swing (first made as the Throw Swing test mod): when Ratchet throws the wrench without
 // the game's own throw animation (Strafe + Wrench, Stance + Wrench), his upper body plays the vanilla
@@ -26,6 +26,14 @@
 // The everyday face ("Everyday crouch face" slider): the crouch's face, all the time while he
 // stands, walks or runs (eased off in jumps, attacks, scenes...).
 //
+// The left hand on a two-handed weapon ("Left hand stays on the weapon", hand_hold.h; 1.2.659): the game fixes the item
+// to his right hand and holds it with one animation for each hand it needs (the hero's hand slots, +0xD00: the same
+// sequence and key as his own animation, played from classes 1 and 2, laid over his arms), so his left hand is on the
+// weapon only as far as those keys put it there, and the Sprint animation's change, added over them, takes it off. While
+// the item in his hand is one the game holds in both hands (hero +0x20AB) and he stands, walks or runs, the place of his
+// left hand measured on his right hand is read from what the game draws, steadied over time, and his left arm is bent
+// to it after every other pose (pose_tick's last step), whatever his right arm does.
+//
 // The key format (a 0x10-byte header, then a quaternion of four s16 per joint, then translation
 // records), the class's parent words and rest translations are as OpenRAC's port reads them
 // (port/scene/moby_pose.cpp).
@@ -34,7 +42,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "rac1/throw_swing.h"
@@ -44,6 +54,7 @@
 #include "rac1/data/rac1_numbers.h"
 #include "rac1/connect.h"
 #include "rac1/grapple_quiet.h"
+#include "rac1/hand_hold.h"
 #include "rac1/stance_throw.h"
 #include "rac1/strafe_throw.h"
 #include "rac1/tags.h"
@@ -156,6 +167,24 @@ float s_clip = 0.0f;            // how much of the Sprint animation shows, 0 to 
 sprint_clip::RunPlace s_clip_at;  // the place in the run it shows: his last one in it, while it eases out
 std::vector<sprint_clip::Change> s_clip_change;  // the animation there, joint by joint
 float s_everyday = 0.0f;        // how far into the everyday face, 0 to 1 (eased)
+float s_ready = 0.0f;           // how far into the Ready pose, 0 to 1 (eased)
+
+// The left hand on a two-handed weapon (hand_hold.h).
+bool s_hold_on = false;         // it is switched on
+float s_hold_steady = 1.0f;     // seconds its place on the weapon is steadied over
+bool s_arms_ok = false;         // his arms are the chains expected (find_parts)
+float s_hold = 0.0f;            // how much of it shows, 0 to 1 (eased)
+hand_hold::Frame s_grip;        // the left hand's place on the weapon: measured on his right hand
+int s_grip_item = -1;           // the item it was measured with (-1: not measured yet)
+float s_hold_gap = 0.0f;        // for the trace: how far the hand was from its place before the arm was bent
+float s_hold_lag = 0.0f;        // ...how far the kept place is from the animation's
+float s_hold_weight = 0.0f;     // ...the game's own left-hand hold, 0 to 1 (-1: no such slot)
+bool s_hold_settled = false;    // ...the place was steadied this tick
+// Steadying takes out the animation's small wander only: the kept place is never further than this from the
+// animation's (packed units: a tenth of the model's unit, about a fourteenth of his upper arm), nor turned more.
+constexpr float kHoldSlack = 0.1f * 1024.0f;
+constexpr float kHoldSlackTurn = 0.15f;  // radians
+bool s_hold_unread = false;     // said once: a hold animation couldn't be read
 
 // His skeleton, for the class it was found for.
 gaddr s_moby = 0;    // the hero's moby the joints were set on
@@ -190,6 +219,7 @@ bool find_parts(gaddr cls) {
     s_class = cls;
     s_upper.clear();
     s_face.clear();
+    s_arms_ok = false;
     const std::vector<int> parent = parents(cls);
     if (parent.empty()) {
         game::mod().warn("Ratchet's skeleton isn't the one expected: the throw swing and Sprint animation are off");
@@ -198,6 +228,12 @@ bool find_parts(gaddr cls) {
     const int n = static_cast<int>(parent.size());
     s_upper = throw_pose::upper_body(parent, kEarJoint, kAnkleJoint);
     s_parent = parent;
+    // His arms, for the left hand's hold: two chains off one joint.
+    s_arms_ok = arm_ok(parent, kRightArm) && arm_ok(parent, kLeftArm)
+                && parent[static_cast<std::size_t>(kRightArm.shoulder)] == parent[static_cast<std::size_t>(kLeftArm.shoulder)];
+    if (!s_arms_ok && s_hold_on) {
+        game::mod().warn("Ratchet's arms aren't the joints expected: his left hand isn't kept on the weapon");
+    }
     const int head = parent[static_cast<std::size_t>(kEarJoint)];
     const std::vector<bool> on_head = head >= 0 ? throw_pose::below(parent, head)
                                                 : std::vector<bool>(static_cast<std::size_t>(n), false);
@@ -236,7 +272,7 @@ bool find_parts(gaddr cls) {
 // ---- Setting the joints ----
 
 bool s_warned_set = false;
-bool s_joints_on = false;  // the last list sent wasn't empty
+bool s_joints_on = false;  // the mod's joints may still be on him: a list was sent, or OpenRAC refused to take one off
 
 bool set_joints(const std::vector<openrac_joint_offset>& joints) {
     const bool done = put(kThrow, joints);
@@ -244,16 +280,17 @@ bool set_joints(const std::vector<openrac_joint_offset>& joints) {
         s_warned_set = true;
         game::mod().warn("OpenRAC refused to turn Ratchet's joints: the throw swing and Sprint animation can't show");
     }
-    s_joints_on = done && !joints.empty();
+    // Still on while OpenRAC holds a list: it refuses a call outside a level (a save being loaded), and what it held
+    // would stay on him in the next level in the pose of that moment (1.2.662). clear_joints asks again until it is off.
+    s_joints_on = held();
     return done;
 }
 
-// Takes the mod's turns off his joints.
+// Takes the mod's turns off his joints (asked each tick nothing shows, until OpenRAC has taken them off).
 void clear_joints() {
     if (s_joints_on) {
         set_joints({});
     }
-    s_joints_on = false;
     s_moby = 0;
 }
 
@@ -311,9 +348,10 @@ bool wrench_about_to_return() {
 struct Layers {
     float face = 0.0f;         // the everyday face (times its slider)
     float sprint_clip = 0.0f;  // the Sprint animation's share
+    float crouch = 0.0f;       // the Ready pose: all of him toward the vanilla crouch (times its slider)
 
     bool any() const {
-        return face > 0.0f || sprint_clip > 0.0f;
+        return face > 0.0f || sprint_clip > 0.0f || crouch > 0.0f;
     }
 };
 
@@ -368,9 +406,127 @@ void advance_swing(const Sequence& swing, int key) {
     }
 }
 
-// One tick of his pose: his own, the everyday face and the Sprint animation over it, and the throw on the upper body
-// while it plays.
-void pose_tick(gaddr moby, Layers layers) {
+// ---- The left hand on a two-handed weapon (hand_hold.h) ----
+
+// Whether the Ready pose shows this tick (owner, 1.2.663): Ready held (the tag StanceMoves) while he stands still on
+// plain ground, in strafing mode too (1.2.664). Not moving, not on ice or other slippery ground, not on
+// Magneboots ground (where Ready still crouches), not in first person, the crouch throw or a scene.
+bool ready_stands(int mode, int state) {
+    return s_amounts.ready_pose > 0.0f && mode == 0x0 && tags::has(tags::Tag::StanceMoves)
+           && !tags::has(tags::Tag::InQuickSelect) && !game::in_scene()
+           && state != G1_STATE_LOOK && state != G1_STATE_CROUCH_SWING && state != G1_STATE_LOOK_RELEASE_WAIT
+           && rd<std::uint8_t>(game::hero_at(OMNI_HERO_ON_ICE)) == 0 && rd<std::uint8_t>(game::hero_at(OMNI_HERO_ON_SLIP)) == 0
+           && rd<std::int16_t>(game::hero_at(OMNI_HERO_UNK308)) != 1;
+}
+
+// Whether his left hand belongs on what he holds now: an item the game holds in both hands, out, ready and drawn,
+// while he stands, walks or runs in play. (A jump, an attack, a hurt: the game's own arms.)
+bool hold_wanted(gaddr cls, int mode) {
+    if (!s_hold_on || (mode != G1_MODE_IDLE && mode != G1_MODE_RUN) || game::in_scene()) {
+        return false;
+    }
+    if (rd<std::uint8_t>(game::hero_at(OMNI_HERO_ITEM_HANDS)) != G1_ITEM_HANDS_BOTH
+        || rd<std::uint8_t>(game::hero_at(OMNI_HERO_ITEM_HIDDEN)) != 0 || rd<std::uint8_t>(game::hero_at(OMNI_HERO_HIDDEN)) != 0
+        || rd<std::int32_t>(game::hero_at(OMNI_HERO_ITEM_STATE)) != G1_ITEM_READY) {
+        return false;
+    }
+    return find_parts(cls) && s_arms_ok;
+}
+
+// An arm's five joints (ArmJoints' order): as the game draws them, and as they show with the mod's poses over that.
+struct ArmPose {
+    JointPose game[5], shown[5];
+};
+
+// Which of an arm's joints `j` is (0 the shoulder to 4 the hand), or -1.
+int arm_place(const ArmJoints& arm, int j) {
+    const int joints[5] = {arm.shoulder, arm.upper, arm.elbow, arm.fore, arm.hand};
+    for (int i = 0; i < 5; ++i) {
+        if (joints[i] == j) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// The hand of an arm's five joints, in the frame of the joint both shoulders hang on.
+hand_hold::Frame hand_frame(const JointPose* arm) {
+    hand_hold::Frame f;
+    for (int i = 0; i < 5; ++i) {
+        f = hand_hold::under(f, arm[i].turn, arm[i].position);
+    }
+    return f;
+}
+
+// The hold's step, after every other pose: the place of his left hand on the weapon moves toward where the game's own
+// animation has it (while `tracks`), and `share` of the way his left arm is bent to it from where the poses left it.
+// Its three joints' entries in `out` are replaced.
+void hold_left_hand(const ArmPose& right, const ArmPose& left, float share, bool tracks, std::vector<openrac_joint_offset>& out) {
+    using namespace hand_hold;
+    const Frame now = within(hand_frame(right.game), hand_frame(left.game));
+    const int item = rd<std::int32_t>(game::hero_at(OMNI_HERO_ITEM_ID));
+    if (item != s_grip_item) {
+        s_grip = now;  // another item: its own place, at once
+        s_grip_item = item;
+    } else if (tracks) {
+        // Steadied only while nothing is changing his pose: the game's own hold of the left hand fully in (it eases in
+        // as he takes the item out and gives way while he fires), and no animation of his blending in. Otherwise the
+        // place is the animation's own, so the hand comes to the weapon as the game brings it (1.2.660). And however
+        // that is judged, the kept place never trails the animation's by more than the slack (1.2.661).
+        const gaddr slot = rd<gaddr>(game::hero_at(OMNI_HERO_HAND_SLOTS + 4));
+        const gaddr moby = rd<gaddr>(game::hero_at(OMNI_HERO_MOBY));
+        s_hold_weight = ok(slot, OMNI_ANIM_SLOT_SIZE) ? rd<float>(slot + OMNI_ANIM_SLOT_WEIGHT) : -1.0f;
+        s_hold_settled = s_hold_weight >= 1.0f && rd<std::uint8_t>(slot + OMNI_ANIM_SLOT_BLENDING) == 0
+                         && rd<std::int16_t>(slot + OMNI_ANIM_SLOT_SEQ_CHANGED) == 0
+                         && rd<std::uint8_t>(moby + OMNI_MOBY_SEQ) != OMNI_SEQ_BLENDING;
+        s_grip = steadied(s_grip, now, game::read_tick().ft, s_hold_settled ? s_hold_steady : 0.0f, kHoldSlack, kHoldSlackTurn);
+    }
+    s_hold_lag = apart(s_grip, now) / 1024.0f;
+    s_hold_gap = 0.0f;
+    if (!(share > 0.0f)) {
+        return;
+    }
+    const Frame target = out_of(hand_frame(right.shown), s_grip);
+    s_hold_gap = length(sub(hand_frame(left.shown).place, target.place)) / 1024.0f;
+    Arm arm;
+    arm.shoulder = under(Frame{}, left.shown[0].turn, left.shown[0].position);
+    arm.upper = left.shown[1].turn;
+    arm.upper_at = left.shown[1].position;
+    arm.elbow = left.shown[2].turn;
+    arm.elbow_at = left.shown[2].position;
+    arm.fore = left.shown[3].turn;
+    arm.fore_at = left.shown[3].position;
+    arm.hand = left.shown[4].turn;
+    arm.hand_at = left.shown[4].position;
+    const Solved bent = solve(arm, target);
+    const int places[3] = {1, 2, 4};
+    const int joints[3] = {kLeftArm.upper, kLeftArm.elbow, kLeftArm.hand};
+    const Quat turns[3] = {bent.upper, bent.elbow, bent.hand};
+    for (int k = 0; k < 3; ++k) {
+        const JointPose &game = left.game[places[k]], &shown = left.shown[places[k]];
+        const openrac_joint_offset o =
+            offset(joints[k], game.turn, throw_pose::nlerp(shown.turn, turns[k], share), game.position, shown.position);
+        const bool none = std::fabs(o.rotation[3]) > 0.9999995f
+                          && std::fabs(o.translation[0]) + std::fabs(o.translation[1]) + std::fabs(o.translation[2]) < 1e-7f;
+        const auto same = std::find_if(out.begin(), out.end(),
+                                       [&](const openrac_joint_offset& a) { return a.joint == o.joint; });
+        if (same == out.end()) {
+            if (!none) {
+                out.push_back(o);
+            }
+        } else if (none) {
+            out.erase(same);
+        } else {
+            *same = o;
+        }
+    }
+}
+
+// One tick of his pose: his own, the everyday face and the Sprint animation over it, the throw on the upper body
+// while it plays, and last his left hand's hold on a two-handed weapon (`hold_share` of it; `hold_tracks`: its place
+// on the weapon follows the game's animation this tick).
+void pose_tick(gaddr moby, Layers layers, float hold_share, bool hold_tracks) {
+    const bool holding = hold_share > 0.0f || hold_tracks;
     const gaddr cls = rd<std::uint32_t>(moby + OMNI_MOBY_CLASS);
     const int joints = rd<std::uint8_t>(cls + OMNI_CLASS_JOINTS);
     const gaddr common = rd<std::uint32_t>(cls + OMNI_CLASS_COMMON);
@@ -401,7 +557,8 @@ void pose_tick(gaddr moby, Layers layers) {
     }
     s_last_w = 0.0f;
     s_last_path = "off";
-    if (!s_playing && !layers.any()) {
+    s_hold_gap = 0.0f;
+    if (!s_playing && !layers.any() && !holding) {
         clear_joints();
         return;
     }
@@ -409,7 +566,7 @@ void pose_tick(gaddr moby, Layers layers) {
     const float fade_out = !s_catching ? 0.0f : kBlendOutKeys;  // not while it loops
     const float w = s_playing ? throw_pose::weight(s_play, end, kBlendInTicks, fade_out) * s_give_way : 0.0f;
     s_last_w = w;
-    s_last_path = !s_playing ? "pose" : s_anim->path;
+    s_last_path = s_playing ? s_anim->path : layers.any() ? "pose" : "hand";
     // His own pose now: the moby's two keys and their blend.
     gaddr own_a = rd<std::uint32_t>(moby + OMNI_MOBY_FRAME_DATA);
     gaddr own_b = rd<std::uint32_t>(moby + OMNI_MOBY_NEXT_DATA);
@@ -431,9 +588,9 @@ void pose_tick(gaddr moby, Layers layers) {
     const bool moving_throw = s_playing;
     const float under_throw = 1.0f - w;  // what the upper body keeps of the rest while the throw plays
 
-    // The crouch's key, for the everyday face.
+    // The crouch's key, for the everyday face and the Ready pose.
     gaddr crouch = 0;
-    if (layers.face > 0.0f) {
+    if (layers.face > 0.0f || layers.crouch > 0.0f) {
         const Sequence c = sequence_of(cls, kCrouchSeq);
         crouch = c.key(std::min(kCrouchKey, c.count - 1), joints);
     }
@@ -499,8 +656,19 @@ void pose_tick(gaddr moby, Layers layers) {
         const std::size_t u = static_cast<std::size_t>(j);
         corrected[u] = moving_throw && (upper[u] || under_root[u]);
     }
-    const auto drawn = moving_throw ? rendered_joints(moby, common, own, own_a, own_b, own_t, corrected)
-                                    : std::vector<JointPose>{};
+    // What the game draws, where it is needed: under the throw, and both arms for the left hand's hold.
+    std::vector<bool> read = corrected;
+    if (holding) {
+        for (const ArmJoints* arm : {&kRightArm, &kLeftArm}) {
+            for (int j : {arm->shoulder, arm->upper, arm->elbow, arm->fore, arm->hand}) {
+                read[static_cast<std::size_t>(j)] = true;
+            }
+        }
+    }
+    bool all_read = true;
+    const auto drawn = moving_throw || holding ? rendered_joints(moby, common, own, own_a, own_b, own_t, read, &all_read)
+                                               : std::vector<JointPose>{};
+    ArmPose right_arm, left_arm;
     for (int j = 0; j < n; ++j) {
         const std::size_t u = static_cast<std::size_t>(j);
         const float share = face_share(u);
@@ -519,6 +687,11 @@ void pose_tick(gaddr moby, Layers layers) {
             const sprint_clip::Change& c = s_clip_change[u];
             want[u] = throw_pose::nlerp(want[u], throw_pose::mul(own[u], c.turn), blend);
             to = throw_pose::lerp(to, Vec3{own_tr.x + c.move.x, own_tr.y + c.move.y, own_tr.z + c.move.z}, blend);
+        }
+        // The Ready pose over those: all of him toward the crouch. A throw keeps it under itself.
+        if (crouch != 0 && layers.crouch > 0.0f) {
+            want[u] = throw_pose::nlerp(want[u], key_quat(crouch, j), layers.crouch);
+            to = throw_pose::lerp(to, key_trans(crouch, j, rest), layers.crouch);
         }
         Quat own_q = own[u];
         if (moving_throw && corrected[u] && !drawn.empty()) {
@@ -545,6 +718,18 @@ void pose_tick(gaddr moby, Layers layers) {
             }
             want[u] = throw_pose::nlerp(want[u], swing_q, throw_share);
         }
+        // His arms as they show so far, for the left hand's hold: the mod's change comes after what the game draws.
+        if (holding) {
+            const std::pair<const ArmJoints*, ArmPose*> arms[2] = {{&kRightArm, &right_arm}, {&kLeftArm, &left_arm}};
+            for (const auto& [arm, pose] : arms) {
+                if (const int at = arm_place(*arm, j); at >= 0) {
+                    pose->game[at] = drawn[u];
+                    pose->shown[at] = {hand_hold::unit(throw_pose::mul(drawn[u].turn, throw_pose::delta(own_q, want[u]))),
+                                       Vec3{drawn[u].position.x + (to.x - own_tr.x), drawn[u].position.y + (to.y - own_tr.y),
+                                            drawn[u].position.z + (to.z - own_tr.z)}};
+                }
+            }
+        }
         // The turn and the move that take his own pose to the one it should have.
         const openrac_joint_offset o = offset(j, own_q, want[u], own_tr, to);
         const Vec3 t{to.x - own_tr.x, to.y - own_tr.y, to.z - own_tr.z};
@@ -554,6 +739,13 @@ void pose_tick(gaddr moby, Layers layers) {
         }
         out.push_back(o);
     }
+    // Last, his left hand's hold: only on a pose that is what the game draws.
+    if (holding && all_read) {
+        hold_left_hand(right_arm, left_arm, hold_share, hold_tracks, out);
+    } else if (holding && !s_hold_unread) {
+        s_hold_unread = true;
+        say("left hand: a hold animation couldn't be read, so his arm is left as it is");
+    }
     if (out.size() > OPENRAC_JOINT_OFFSETS_MAX) {
         out.resize(OPENRAC_JOINT_OFFSETS_MAX);
     }
@@ -561,9 +753,12 @@ void pose_tick(gaddr moby, Layers layers) {
         stop_swing("OpenRAC refused the joints");
         s_sprint_on = false;
         s_clip = 0.0f;
+        s_hold_on = false;
+        s_hold = 0.0f;
         s_amounts.everyday_face = 0.0f;
+        s_amounts.ready_pose = 0.0f;
         s_face_off = true;
-        s_everyday = 0.0f;
+        s_everyday = s_ready = 0.0f;
         return;
     }
     s_moby = moby;
@@ -640,6 +835,7 @@ Layers layer_weights() {
     Layers l;
     l.sprint_clip = smooth(s_clip);
     l.face = smooth(s_everyday) * s_amounts.everyday_face;
+    l.crouch = smooth(s_ready) * s_amounts.ready_pose;
     return l;
 }
 
@@ -649,7 +845,8 @@ void tick() {
         stop_swing("out of play");
         clear_joints();
         s_was_thrown = false;
-        s_everyday = s_clip = 0.0f;
+        s_everyday = s_clip = s_hold = s_ready = 0.0f;
+        s_grip_item = -1;
         return;
     }
     if (s_moby != 0 && moby != s_moby) {
@@ -710,20 +907,48 @@ void tick() {
         s_everyday = 0.0f;
     }
 
-    if (!s_playing && s_everyday <= 0.0f && s_clip <= 0.0f) {
+    // The Ready pose: standing still with Ready held.
+    const float ready_before = s_ready;
+    ease(s_ready, ready_stands(mode, state));
+    if (s_ready > 0.0f && ready_before == 0.0f) {
+        if (find_parts(cls)) {
+            say("Ready pose: on (standing still with Ready held)");
+        } else {
+            s_ready = 0.0f;
+        }
+    } else if (s_ready == 0.0f && ready_before > 0.0f) {
+        say("Ready pose: off");
+    }
+
+    // The left hand's hold on a two-handed weapon.
+    const bool hold = hold_wanted(cls, mode);
+    const float hold_before = s_hold;
+    ease(s_hold, hold);
+    if (s_hold > 0.0f && hold_before == 0.0f) {
+        say("left hand: kept on the weapon (item " + std::to_string(rd<std::int32_t>(game::hero_at(OMNI_HERO_ITEM_ID))) + ")");
+    } else if (s_hold == 0.0f && hold_before > 0.0f) {
+        say("left hand: let go");
+    }
+
+    if (!s_playing && s_everyday <= 0.0f && s_clip <= 0.0f && s_hold <= 0.0f && s_ready <= 0.0f) {
         clear_joints();
         return;
     }
-    pose_tick(moby, layer_weights());
+    pose_tick(moby, layer_weights(), smooth(s_hold), hold);
 }
 
 }  // namespace
 
 std::string trace_note() {
-    char buf[160];
-    std::snprintf(buf, sizeof buf, " | pose %s w %.2f key %.1f%s sprint %.2f", s_last_path,
+    char buf[260];
+    std::snprintf(buf, sizeof buf, " | pose %s w %.2f key %.1f%s sprint %.2f ready %.2f hand %.2f off %.3f", s_last_path,
                   static_cast<double>(s_last_w), static_cast<double>(s_play.frame), s_catching ? " catch" : "",
-                  static_cast<double>(s_clip));
+                  static_cast<double>(s_clip), static_cast<double>(s_ready), static_cast<double>(s_hold), static_cast<double>(s_hold_gap));
+    if (s_hold > 0.0f) {  // the hold's own numbers: the kept place's lag, the game's own hold, steadied or not
+        const std::size_t at = std::strlen(buf);
+        std::snprintf(buf + at, sizeof buf - at, " lag %.3f game %.2f %s", static_cast<double>(s_hold_lag),
+                      static_cast<double>(s_hold_weight), s_hold_settled ? "steady" : "follow");
+    }
     return buf;
 }
 
@@ -738,7 +963,10 @@ void configure(bool swing, bool grapple, const Amounts& amounts, bool trace) {
         s_amounts.everyday_face = 0.0f;  // turned off for a reason (OpenRAC refused the joints, no face found)
     }
     s_sprint_on = s_amounts.sprint && s_amounts.sprint_clip;
-    s_active = s_callback_taken && (swing || grapple || s_amounts.everyday_face > 0.0f || s_sprint_on);
+    s_hold_on = s_amounts.hand_hold;
+    s_hold_steady = s_amounts.hand_steady;
+    s_active = s_callback_taken
+               && (swing || grapple || s_amounts.everyday_face > 0.0f || s_sprint_on || s_hold_on || s_amounts.ready_pose > 0.0f);
 }
 }  // namespace
 
@@ -754,8 +982,8 @@ void load(openrac::Mod& mod, bool swing, bool grapple, const Amounts& amounts, b
 
     // Joint turns came with mod interface 1.12: an older OpenRAC plays the game's throw as it is.
     if (mod.api().api_minor < 12) {
-        if (swing || grapple || amounts.everyday_face > 0.0f || amounts.sprint) {
-            mod.warn("This OpenRAC is too old for the throw swing, Sprint animation and crouch face (mod "
+        if (swing || grapple || amounts.everyday_face > 0.0f || amounts.sprint || amounts.hand_hold || amounts.ready_pose > 0.0f) {
+            mod.warn("This OpenRAC is too old for the throw swing, Sprint animation, left hand's hold and crouch face (mod "
                      "interface 1.12 or later): they are off");
         }
         return;
@@ -766,7 +994,9 @@ void load(openrac::Mod& mod, bool swing, bool grapple, const Amounts& amounts, b
     s_playing = false;
     s_anim = &stance_throw::kAnimation;
     s_catching = false;
-    s_everyday = s_clip = 0.0f;
+    s_everyday = s_clip = s_hold = s_ready = 0.0f;
+    s_grip_item = -1;
+    s_hold_unread = false;
     s_level = -1;
     s_moby = 0;
     s_warned_set = false;
@@ -783,7 +1013,8 @@ void load(openrac::Mod& mod, bool swing, bool grapple, const Amounts& amounts, b
             stop_swing("off");
             clear_joints();
             s_was_thrown = false;
-            s_everyday = s_clip = 0.0f;
+            s_everyday = s_clip = s_hold = s_ready = 0.0f;
+            s_grip_item = -1;
             return;
         }
         tick();

@@ -55,6 +55,7 @@ namespace hp = openrac::rac1;
 // data/rac1_numbers.h, shared by every file.)
 
 constexpr int NO_PACK = -1;          // no pack in hand
+constexpr int NOTHING = -2;          // no state starts (the Thruster-Pack's long jump in the game's wait)
 constexpr int THROW_WAIT = 45;       // ticks a throw's Wrench press waits for the wrench to come out
 constexpr int FLIGHT_WAIT = 20;      // ticks a press made while the wrench flies back waits for it
 constexpr int SQUARE_HIDE_POLLS = 16;  // polls of Square hidden from the game while a throw's button is held
@@ -167,8 +168,9 @@ int pack_jump() {
     // The Thruster-Pack's long jump: the same. The game holds it back by a wait of its own (OMNI_HERO_LONG_JUMP_LOCKOUT);
     // not here (owner, 1.2.653: it chains on landing as the Heli-Pack's does. Until then a press in the wait was
     // refused, and could come out as a plain hop).
+    // With Responsive movement off (pack_no_wait), the game's wait holds: a press in it starts nothing, as until 1.2.652.
     if (thruster && pushing) {
-        return G1_STATE_PACK_LONG_JUMP;
+        return !s_cfg.pack_no_wait && peek<int32_t>(hero_at(OMNI_HERO_LONG_JUMP_LOCKOUT)) != 0 ? NOTHING : G1_STATE_PACK_LONG_JUMP;
     }
 
     // Otherwise each pack's high jump.
@@ -377,7 +379,7 @@ namespace {
 // met it chaining the Thruster-Pack's long jump. The Heli-Pack's long jump lands through the stop state, so its next
 // jump was always the ground's).
 bool landing_rebound() {
-    return s_cfg.stance_combo && stance_moves() && peek<int32_t>(hero_at(OMNI_HERO_RAIL_LAND)) != 0
+    return s_cfg.pack_landing_jump && s_cfg.stance_combo && stance_moves() && peek<int32_t>(hero_at(OMNI_HERO_RAIL_LAND)) != 0
            && peek<int16_t>(hero_at(OMNI_HERO_UNK308)) != 1;
 }
 
@@ -436,6 +438,9 @@ int32_t enter_move_state(Original original, int32_t asked, int32_t force) {
         char line[64];
         std::snprintf(line, sizeof line, "Ready: state %#x for %#x", to, asked);
         say(line);
+        if (to == NOTHING) {
+            return 0;
+        }
         s_entering = true;
         struct Reset {
             ~Reset() { s_entering = false; }
@@ -764,6 +769,7 @@ std::string describe() {
     add(moves.water_jump, "UYA jump out of the water");
     add(moves.long_jump_steer > 0.0f, "steering the packs' long jumps");
     add(moves.long_jump_strike, "hyper-strike out of the packs' long jumps");
+    add(moves.high_jump_strike, "hyper-strike out of the packs' high jumps");
     add(moves.push_time, "double jump push timed the same on every disc");
     add(moves.crouch_entry || moves.crouch_waits || moves.throw_exits || moves.throw_start,
         "UYA's crouch (speed in, waits, the throw's start and ways out)");

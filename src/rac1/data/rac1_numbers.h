@@ -93,6 +93,7 @@
 #define G1_WRENCH_TURN_DAMP 0.2f
 #define G1_WRENCH_TURN_LIMIT 15.009831f
 #define G1_ITEM_READY 2                 /* hero +0x10B4 (OMNI_HERO_ITEM_STATE): the item in hand is out and ready */
+#define G1_ITEM_HANDS_BOTH 2            /* hero +0x20AB (OMNI_HERO_ITEM_HANDS): held in both hands (0 loose, 1 one hand) */
 #define G1_ITEM_WRENCH 8                /* the wrench's item id */
 #define G1_ITEM_SUCK_CANNON 9           /* the Suck Cannon's item id */
 #define G1_ITEM_BOMB_GLOVE 10           /* the Bomb Glove's item id */
@@ -108,6 +109,8 @@
 #define G1_ITEM_HYDRODISPLACER 22
 #define G1_ITEM_TRESPASSER 26
 /* The packs on his back (hero +0x11A8). The game puts the Hydro-Pack there by itself in the water. */
+#define G1_DOUBLE_JUMP_LIFT_TICKS 8     /* a double jump's lift pushes for its first 8 ticks (60 Hz) */
+#define G1_JUMP_APEX_SPEED 0.001f       /* a jump is past its top once his upward speed is under this */
 #define G1_ITEM_HELI_PACK 2
 #define G1_ITEM_THRUSTER_PACK 3
 #define G1_PACK_ON 2                    /* hero +0x11A4 (OMNI_HERO_PACK_STATE): the pack is on his back and usable */

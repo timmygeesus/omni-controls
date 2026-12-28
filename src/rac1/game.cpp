@@ -60,6 +60,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetEnvironmentVariableA
 #include "rac1/overlay.h"
 #include "rac1/keeps_target.h"
 #include "rac1/ryno.h"
+#include "rac1/thruster_flames.h"
 #include "rac1/water_jump_fish.h"
 #include "rac1/world_markers.h"
 #include "rac1/settings_menu.h"
@@ -211,6 +212,7 @@ struct Options {
     // OMNI_CAMERA_RAC1 (Classic) (move/camera.h)
     int camera = OMNI_CAMERA_UYA;
     bool water_jump_fish = false;  // Rilgar's fish and the water jump (water_jump_fish.cpp)
+    bool thruster_flames = false;  // the Thruster-Pack's flames in a late double jump (thruster_flames.cpp, 1.2.665)
     // Debug
     bool trace = false;
     bool trace_frames = false;  // a line every tick, not only events and marks
@@ -2549,9 +2551,12 @@ void settle_needs(const extras::Config& extra_cfg, throw_swing::Amounts& pose_am
     opt.one_camera = passive_camera_on;    // was "one_camera": written into the game's own camera
     // Ready shows one thing, the Sprint animation, and only while he sprints (the tag SprintMoves, below): whenever
     // Ready is his action, with the speed boost or without (the slider at 0: owner, 1.2.624). Nothing anywhere else
-    // (owner, 1.2.652: no Ready pose).
+    // but the Ready pose standing still (owner, 1.2.663; throw_swing.cpp `ready_stands`).
     opt.sprint_shows = pose_amounts.sprint_clip && stance_not_crouch;
     pose_amounts.sprint = opt.sprint_shows;
+    if (!stance_not_crouch) {
+        pose_amounts.ready_pose = 0.0f;
+    }
 }
 
 void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_moves::Config& moves_cfg,
@@ -2561,24 +2566,30 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
     // (No "Style" since 1.2.530, owner: play_style, 1.2.528-1.2.529, picked the developer settings' values.)
     // "Responsive movement" (uya_movement; "UYA movement" until 1.2.533)
     const bool uya_movement = mod.setting<bool>("uya_movement");
-    moves_cfg.running = uya_movement;        // was "ground": UYA running (enhanced_moves.h)
-    moves_cfg.air = uya_movement;            // was "air": UYA air control
-    moves_cfg.stick_push = uya_movement;     // was "uya_stick": UYA stick push (enhanced_moves.h)
-    moves_cfg.air_steer = uya_movement;      // was "uya_air_steer": UYA air steering
+    moves_cfg.running = uya_movement && mod.setting<bool>("responsive_running");        // was "ground": UYA running (enhanced_moves.h)
+    // Under the same switch since 1.2.666 (owner): the packs' changes, Modern stick response, Responsive weapons.
+    // Each part has its own developer switch (owner, 1.2.667: the launcher's switches are the player's groups; the
+    // Developer program switches every feature by itself).
+    extra_cfg.pack_no_wait = uya_movement && mod.setting<bool>("thruster_long_jump_no_wait");  // extras.cpp pack_jump
+    extra_cfg.pack_landing_jump = uya_movement && mod.setting<bool>("pack_jump_on_landing");  // extras.cpp landing_rebound
+    moves_cfg.air = uya_movement && mod.setting<bool>("responsive_air_speed");            // was "air": UYA air control
+    moves_cfg.stick_push = uya_movement && mod.setting<bool>("responsive_stick_push");     // was "uya_stick": UYA stick push (enhanced_moves.h)
+    moves_cfg.air_steer = uya_movement && mod.setting<bool>("responsive_air_steer");      // was "uya_air_steer": UYA air steering
     // The jumps' take-off at once, and its parts (developer settings, 1.2.538): UYA's time to jump after running off an
     // edge, and the double jump cut sooner under a ceiling (all in "Responsive jumps" until 1.2.549; owner 1.2.550).
-    moves_cfg.takeoff = uya_movement;
-    moves_cfg.push_time = uya_movement;  // the double jump's push as long on PAL as on NTSC
+    moves_cfg.takeoff = uya_movement && mod.setting<bool>("responsive_takeoff");
+    moves_cfg.push_time = uya_movement && mod.setting<bool>("double_jump_push_time");  // the double jump's push as long on PAL as on NTSC
     // UYA's crouch (owner 1.2.553: Responsive movement off, the vanilla crouch; on, UYA's): the speed he carries in,
     // its waits as long on every disc, the throw's ways out (Responsive wrench's until 1.2.552). Its braking: running.
-    moves_cfg.crouch_entry = uya_movement;
-    moves_cfg.crouch_waits = uya_movement;
-    moves_cfg.throw_exits = uya_movement;
-    moves_cfg.throw_start = uya_movement;  // 1.2.554: the throw from standing, running or mid-combo; UYA's blend in
+    moves_cfg.crouch_entry = uya_movement && mod.setting<bool>("uya_crouch_entry");
+    moves_cfg.crouch_waits = uya_movement && mod.setting<bool>("uya_crouch_waits");
+    moves_cfg.throw_exits = uya_movement && mod.setting<bool>("crouch_throw_exits");
+    moves_cfg.throw_start = uya_movement && mod.setting<bool>("crouch_throw_start");  // 1.2.554: the throw from standing, running or mid-combo; UYA's blend in
     moves_cfg.edge_jump = uya_movement && mod.setting<bool>("uya_edge_jump");
     moves_cfg.jump_ceiling = uya_movement && mod.setting<bool>("uya_double_jump_ceiling");
     moves_cfg.water_jump = uya_movement && mod.setting<bool>("uya_water_jump");  // 1.2.573
     opt.water_jump_fish = moves_cfg.water_jump && mod.setting<bool>("water_jump_fish");  // 1.2.636
+    opt.thruster_flames = uya_movement && mod.setting<bool>("thruster_double_jump_flame");  // 1.2.665
     // "Pack long jump steering" (a switch until 1.2.598, both packs' since 1.2.587, owner; the Heli-Pack's alone 1.2.582-
     // 1.2.586), a player setting by itself, and "Long jump steering (degrees)" (long_jump_steer, owner 1.2.576), 0-170
     // each side, 0 off: the mod's own, not UYA's.
@@ -2797,9 +2808,10 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
     opt.fixed_way = mod.setting<bool>("camera_takes_fixed_way");  // (1.2.609; needs fixed_views: replaced_camera)
     opt.exact_copy = mod.setting<bool>("camera_exact_copy");  // (1.2.607)
     // "Aim assist slowdown (%)", "Aim assist pull (%)" (1.2.647): aim_assist.h. 0: off.
-    opt.assist_slowdown = share_of_100(mod.setting<int>("aim_assist_slowdown"));
+    // The slowdown is literal since 1.2.668 (owner): 30 = the aim camera at 70% of Controller aim speed; 80 at most.
+    opt.assist_slowdown = share_of_100(mod.setting<int>("aim_assist_slowdown"), 0, 80);
     opt.assist_pull = share_of_100(mod.setting<int>("aim_assist_pull"));
-    opt.glide_hold = static_cast<float>(mod.setting<int>("glide_hold_time")) / 100.0f;
+    opt.glide_hold = uya_movement ? static_cast<float>(mod.setting<int>("glide_hold_time")) / 100.0f : 0.0f;
     opt.glide_mash_gap = static_cast<float>(mod.setting<int>("glide_mash_gap")) / 100.0f;
     // "Wall pull-in time", "Wall look-ahead" (hundredths of a second; 1.2.608)
     opt.wall_in = static_cast<float>(std::clamp(mod.setting<int>("camera_wall_in_time"), 0, 50)) * 0.01f;
@@ -2819,23 +2831,23 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
     opt.controller_replay = mod.setting<bool>("controller_replay");
     // "Movement stick: modern response" (1.2.369): the stick's push in a straight line after a small dead
     // zone, as newer games (stick_response.h).
-    opt.stick_response = mod.setting<bool>("move_stick_response");
+    opt.stick_response = uya_movement && mod.setting<bool>("move_stick_response");
 
     // "Responsive weapons" (firing_fixes; "More responsive firing" until 1.2.527, when "Gloves throw instantly",
     // gloves_throw_at_once, joined it)
-    const bool firing_fixes = mod.setting<bool>("firing_fixes");
-    opt.free_fire = firing_fixes;               // was "free_fire": no camera lock while firing
-    moves_cfg.firing_turn = firing_fixes;       // ...and no slow turn (enhanced_moves.h)
-    opt.glove_at_once = firing_fixes;           // the throwing gloves let go the moment you fire (gloves.cpp)
+    opt.free_fire = uya_movement && mod.setting<bool>("firing_free_camera");               // was "free_fire": no camera lock while firing
+    moves_cfg.firing_turn = uya_movement && mod.setting<bool>("firing_normal_turn");       // ...and no slow turn (enhanced_moves.h)
+    opt.glove_at_once = uya_movement && mod.setting<bool>("gloves_throw_at_once");           // the throwing gloves let go the moment you fire (gloves.cpp)
     extra_cfg.grapple_quiet = opt.grapple_momentum;
-    moves_cfg.fire_double_jump = firing_fixes;  // was "fire_double_jump": double jump while firing
-    extra_cfg.double_jump_throw = firing_fixes;  // the Bomb Glove throws in the double jump (1.2.213)
-    moves_cfg.throw_gives_way = firing_fixes;    // a standing throw ends for the pushed stick (1.2.213)
+    moves_cfg.fire_double_jump = uya_movement && mod.setting<bool>("firing_double_jump");  // was "fire_double_jump": double jump while firing
+    extra_cfg.double_jump_throw = uya_movement && mod.setting<bool>("double_jump_glove_throw");  // the Bomb Glove throws in the double jump (1.2.213)
+    moves_cfg.throw_gives_way = uya_movement && mod.setting<bool>("standing_throw_gives_way");    // a standing throw ends for the pushed stick (1.2.213)
 
     // "Responsive wrench" (uya_wrench; "UYA wrench" until 1.2.533): UYA's timing, the combo chaining a frame sooner (matched by hand
     // against the PS2 game), and the hyper-strike's timing with it.
-    moves_cfg.wrench = mod.setting<bool>("uya_wrench");  // (enhanced_moves.h)
-    moves_cfg.long_jump_strike = moves_cfg.wrench && mod.setting<bool>("long_jump_hyper_strike");  // 1.2.575
+    moves_cfg.wrench = uya_movement && mod.setting<bool>("uya_wrench");  // (enhanced_moves.h); a part of Responsive movement since 1.2.667
+    moves_cfg.high_jump_strike = uya_movement && mod.setting<bool>("high_jump_hyper_strike");  // 1.2.664; Responsive movement's since 1.2.666
+    moves_cfg.long_jump_strike = uya_movement && mod.setting<bool>("long_jump_hyper_strike");  // 1.2.575; the same
 
     // The game's camera handling: UYA's but with Camera type Classic (the "UYA camera" switch until 1.2.533).
     opt.camera = camera_mode == "original" ? OMNI_CAMERA_RAC1 : OMNI_CAMERA_UYA;
@@ -2869,6 +2881,12 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
     // "Ready sprint: Sprint animation" (sprint_animation, 1.2.623): the sprint plays the Sprint animation (sprint_clip.h) in
     // step with his run. Off: the sprint shows nothing (until 1.2.651, his run changed by numbers).
     pose_amounts.sprint_clip = mod.setting<bool>("sprint_animation");
+    // "Left hand stays on the weapon" (left_hand_on_weapon, 1.2.659): his left hand keeps one place on a two-handed
+    // weapon while he stands, walks, runs or sprints (hand_hold.h); "Left hand steadiness" (left_hand_steady): the
+    // seconds that place is steadied over, in hundredths (0: where the game's animation has the hand each tick).
+    pose_amounts.ready_pose = share_of_100(mod.setting<int>("r1_stationary_crouch"));
+    pose_amounts.hand_hold = mod.setting<bool>("left_hand_on_weapon");
+    pose_amounts.hand_steady = share_of_100(mod.setting<int>("left_hand_steady"), 0, 300);
 
     // The Stance + Wrench throw's catch speed, standing (the game's crouch throw, extras.cpp) or moving
     // (throw_swing.cpp), 100 its own speed to 300 (a developer setting since 1.2.528; built in 1.2.527).
@@ -3558,6 +3576,7 @@ void configure(openrac::Mod& mod) {
         offer_camera_service(mod);
     }
     water_jump_fish::load(mod, opt.water_jump_fish, opt.trace);
+    thruster_flames::load(mod, opt.thruster_flames);
     if (first) {
         lock_cam::load(mod, opt.trace, *g_disc);
     }

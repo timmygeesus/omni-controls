@@ -34,6 +34,14 @@ using throw_pose::Vec3;
 // (ears 41-46, ankles 94 and 100).
 constexpr int kEarJoint = 41;
 constexpr int kAnkleJoint = 94;
+
+// An arm's joints, from the one on his body to the hand (his right arm 52-56, his left 72-76; the fingers follow the
+// hand). `arm_ok` checks them against the class.
+struct ArmJoints {
+    int shoulder, upper, elbow, fore, hand;
+};
+constexpr ArmJoints kRightArm{52, 53, 54, 55, 56};
+constexpr ArmJoints kLeftArm{72, 73, 74, 75, 76};
 constexpr int kMaxJoints = 128;
 
 constexpr gaddr kRam = game::kRamEnd;
@@ -121,6 +129,14 @@ inline std::vector<int> parents(gaddr cls) {
     return parent;
 }
 
+// Whether `arm` is a chain in this skeleton (each joint hangs on the one before).
+inline bool arm_ok(const std::vector<int>& parent, const ArmJoints& arm) {
+    const int n = static_cast<int>(parent.size());
+    return arm.hand < n && arm.shoulder > 0 && parent[static_cast<std::size_t>(arm.hand)] == arm.fore
+           && parent[static_cast<std::size_t>(arm.fore)] == arm.elbow && parent[static_cast<std::size_t>(arm.elbow)] == arm.upper
+           && parent[static_cast<std::size_t>(arm.upper)] == arm.shoulder && parent[static_cast<std::size_t>(arm.shoulder)] >= 0;
+}
+
 // The joint turn that takes his own pose (`own_q`, `own_t`) to `want_q`, `want_t` (packed units),
 // as hero_set_joints takes it (the move in the model's units).
 inline openrac_joint_offset offset(int j, const Quat& own_q, const Quat& want_q, const Vec3& own_t,
@@ -147,9 +163,11 @@ struct JointPose {
 
 // OpenRAC applies its own pose layers and joint modifiers before hero_set_joints. Measure the
 // correction from the resulting pose on the joints a pose replaces (`mask`), from his own pose
-// (`own` turns, keys `own_a` and `own_b` and their `blend`).
+// (`own` turns, keys `own_a` and `own_b` and their `blend`). `all_read`, when given, is set false if a layer that
+// shows could not be read: the pose is then not what is drawn.
 inline std::vector<JointPose> rendered_joints(gaddr moby, gaddr common, const std::vector<Quat>& own,
-                                              gaddr own_a, gaddr own_b, float blend, const std::vector<bool>& mask) {
+                                              gaddr own_a, gaddr own_b, float blend, const std::vector<bool>& mask,
+                                              bool* all_read = nullptr) {
     const int joints = static_cast<int>(own.size());
     std::vector<JointPose> pose(own.size());
     for (int j = 0; j < joints; ++j) {
@@ -168,8 +186,13 @@ inline std::vector<JointPose> rendered_joints(gaddr moby, gaddr common, const st
         const float time = rd<float>(node + 0x24);
         const auto a = rd<gaddr>(node + 0x38);
         const auto b = time > 0.0f && time <= 1.0f ? rd<gaddr>(node + 0x3C) : 0;
-        if (size > joints || !ok(list, size) || !(weight > 0.0f) || !key_ok(a, joints)
-            || (time > 0.0f && time <= 1.0f && !key_ok(b, joints))) {
+        if (!(weight > 0.0f)) {
+            continue;
+        }
+        if (size > joints || !ok(list, size) || !key_ok(a, joints) || (time > 0.0f && time <= 1.0f && !key_ok(b, joints))) {
+            if (all_read != nullptr) {
+                *all_read = false;
+            }
             continue;
         }
         for (unsigned i = 0; i < size; ++i) {
@@ -223,6 +246,14 @@ inline std::vector<openrac_joint_offset>& part_list(Part p) {
     return lists[p];
 }
 
+// Whether OpenRAC holds a list of the mod's now. It keeps the last list it took until the next call it accepts, and
+// it refuses every call outside a level, a call that takes the list off included: so a list sent before a level ended
+// (a save loaded) is still on him in the next one, until a call there is accepted (1.2.662).
+inline bool& held() {
+    static bool is = false;
+    return is;
+}
+
 // Resets every part's list (at load).
 inline void reset() {
     for (int p = 0; p < kParts; ++p) {
@@ -231,9 +262,9 @@ inline void reset() {
 }
 
 // Sets part `p`'s joints and sends every part's together; an empty list takes `p`'s off. Returns
-// whether OpenRAC took the list (true for nothing to send).
+// whether OpenRAC took the list (true for nothing to send). With nothing to send while OpenRAC still holds a list
+// (`held`: it refused the call that took it off), ask again: `put(p, {})` each tick until `held` is false.
 inline bool put(Part p, std::vector<openrac_joint_offset> joints) {
-    const bool was_empty = part_list(p).empty();
     part_list(p) = std::move(joints);
     std::vector<openrac_joint_offset> all;
     for (int i = 0; i < kParts; ++i) {
@@ -252,11 +283,15 @@ inline bool put(Part p, std::vector<openrac_joint_offset> joints) {
     if (all.size() > OPENRAC_JOINT_OFFSETS_MAX) {
         all.resize(OPENRAC_JOINT_OFFSETS_MAX);
     }
-    // Nothing was on and nothing is: no call.
-    if (all.empty() && was_empty) {
+    // Nothing is on him and nothing is to be: no call.
+    if (all.empty() && !held()) {
         return true;
     }
-    return game::mod().hero_set_joints(all) || all.empty();
+    const bool took = game::mod().hero_set_joints(all);
+    if (took) {
+        held() = !all.empty();
+    }
+    return took || all.empty();
 }
 
 }  // namespace omni_controls::rac1::skeleton

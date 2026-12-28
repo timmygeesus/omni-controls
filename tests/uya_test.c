@@ -184,6 +184,15 @@ int main(void) {
         v.ground = 0.2f;
         EXPECT_EQ(omni_long_jump_strikes(&v, &pal), 0);
         v.ground = 1.0f;
+        v.state = 0xD;  // the packs' high jumps: lines of the same rule, marked high
+        EXPECT_EQ(omni_long_jump_strikes(&v, &pal), 1);
+        EXPECT_EQ(omni_long_jump_for(0xD)->high, 1);
+        v.state = 0xF;
+        EXPECT_EQ(omni_long_jump_strikes(&v, &pal), 1);
+        v.ground = 0.5f;  // past the top: 0.57 up at least
+        EXPECT_EQ(omni_long_jump_strikes(&v, &pal), 0);
+        EXPECT_EQ(omni_long_jump_for(0x10)->high, 0);
+        v.ground = 1.0f;
         v.state = 0x7;  // an ordinary jump: the game's own
         EXPECT_EQ(omni_long_jump_strikes(&v, &pal), 0);
         v.state = 0x10;

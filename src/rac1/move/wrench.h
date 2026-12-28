@@ -422,18 +422,22 @@ static inline float omni_slam_drive_speed(const omni_tick* t) {
 /* In a jump both games let Square break it off with the hyper-strike, but not in the packs' long jumps. Here they do
  * too, by the first game's rule for its jumps: after its first ticks, the press remembered a while, off the ground, no
  * grind rail to land on. One line a long jump: how high over the ground he must still be once past the top (0.57 in the
- * game's jumps; the Thruster-Pack's skims the ground, 0.4 to 0.9 high, so it needs less: the strike itself rises). */
+ * game's jumps; the Thruster-Pack's skims the ground, 0.4 to 0.9 high, so it needs less: the strike itself rises).
+ * The packs' high jumps are lines of the same rule (1.2.664), marked `high`: they have their own switch. */
 typedef struct omni_long_jump {
     int state;
     float low;
+    int high; /* a high jump (its switch: high_jump_hyper_strike), not a long jump (long_jump_hyper_strike) */
 } omni_long_jump;
 
-#define OMNI_LONG_JUMPS 2
+#define OMNI_LONG_JUMPS 4
 
 static inline const omni_long_jump* omni_long_jump_for(int state) {
     static const omni_long_jump table[OMNI_LONG_JUMPS] = {
-        {G1_STATE_PACK_JUMP, G1_STRIKE_LOW},       /* the Heli-Pack's */
-        {G1_STATE_PACK_LONG_JUMP, G1_STRIKE_LOW_SKIM},  /* the Thruster-Pack's */
+        {G1_STATE_PACK_JUMP, G1_STRIKE_LOW, 0},            /* the Heli-Pack's long jump */
+        {G1_STATE_PACK_LONG_JUMP, G1_STRIKE_LOW_SKIM, 0},  /* the Thruster-Pack's long jump */
+        {G1_STATE_HELI_HIGH_JUMP, G1_STRIKE_LOW, 1},       /* the Heli-Pack's high jump */
+        {G1_STATE_THRUSTER_HIGH_JUMP, G1_STRIKE_LOW, 1},   /* the Thruster-Pack's high jump */
     };
     for (int i = 0; i < OMNI_LONG_JUMPS; ++i) {
         if (table[i].state == state) {

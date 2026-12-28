@@ -19,7 +19,7 @@ using game::hero_at;
 namespace {
 
 // Its numbers (chosen; the two sliders scale the slowdown and the pull).
-constexpr float kSlowMost = 0.8f;                    // the slowdown at 100: a fifth of the speed left
+constexpr float kSlowMost = 1.0f;                    // the slider is the share of the speed taken away (1.2.668; 0.8 until then)
 constexpr float kSlowEase = 0.08f;                   // seconds: the slowdown comes and goes over this
 constexpr float kPullTop = 45.0f * OMNI_RAD_PER_DEG; // the pull's top speed, a second's
 constexpr float kPullUp = 0.5f;                      // up and down, this share of the pull round

@@ -2,7 +2,7 @@
   "format": 2,
   "id": "omni-controls",
   "name": "Omni Controls",
-  "version": "1.2.656",
+  "version": "1.2.668",
   "author": "Omni Controls",
   "description": "Controls between vanilla Ratchet & Clank and the modern games: UYA's movement, jumps, wrench and camera, strafing, the Modern camera and aim camera, crosshairs, a second fire button, quick wrench throws, Ready (a half crouch you can move in, with its throw, pack jumps and sprint), and the modified Blaster, Devastator, R.Y.N.O., Bomb Glove and Suck Cannon. Each one can be set on its own.",
   "license": "GPL-3.0-or-later",
@@ -57,7 +57,8 @@
     "rac1.weapon.ryno.pick_target",
     "rac1.weapon.gold_devastator.pick_target",
     "rac1.moby.missile.update",
-    "rac1.moby.sharkigator_35.update"
+    "rac1.moby.sharkigator_35.update",
+    "rac1.moby.moby167.update"
   ],
   "settings": [
     {
@@ -66,7 +67,7 @@
       "type": "bool",
       "default": true,
       "section": "Omni Controls Settings",
-      "description": "UYA's running (speeding up, turning, stopping), stick push, speed and steering in the air, jumps leaving the ground at once (a moment longer after an edge), a jump out of the water he can double jump from, and UYA's quicker crouch and crouch throw. Timed the same on PAL and NTSC. Off: as vanilla."
+      "description": "Everything that makes him answer sooner. UYA's running (speeding up, turning, stopping), a gentler movement stick, speed and steering in the air, jumps leaving the ground at once, a jump out of the water he can double jump from, and UYA's quicker crouch and crouch throw. UYA's quicker wrench combos. Moving freely while firing. The packs: long jumps that chain, a hyper-strike out of their long and high jumps, no glide from tapping Jump fast. Timed the same on PAL and NTSC. Off: as vanilla."
     },
     {
       "key": "uya_jump_height",
@@ -103,14 +104,6 @@
       "max": 170,
       "section": "Omni Controls Settings",
       "description": "Steer left and right in the Heli-Pack's and Thruster-Pack's long jumps, up to this many degrees to either side of the way he took off. Turning the camera while you push forward turns him with it, as far as you like. 0 off: he flies straight, as vanilla. Default: 30."
-    },
-    {
-      "key": "uya_wrench",
-      "name": "Responsive wrench",
-      "type": "bool",
-      "default": true,
-      "section": "Omni Controls Settings",
-      "description": "UYA's quicker wrench combos, and its timing for presses made a little early and for the hyper-strike, which also breaks off the packs' long jumps. Same damage. Off: as vanilla."
     },
     {
       "key": "r1_button",
@@ -282,11 +275,11 @@
       "multiplayer": "own",
       "name": "Aim assist slowdown (%)",
       "type": "int",
-      "default": 40,
+      "default": 30,
       "min": 0,
-      "max": 100,
+      "max": 80,
       "section": "Omni Controls Settings",
-      "description": "On a controller, the aim camera turns slower while the crosshair is on an enemy, so it is easier to stay on it. The enemy is the one the crosshair turns red on (Controller lock-on cone). 100: a fifth of the usual speed. Shots and lock-on are unchanged. 0: off. Needs the Aim camera. Default: 40."
+      "description": "On a controller, the aim camera turns slower while the crosshair is on an enemy, so it is easier to stay on it. The enemy is the one the crosshair turns red on (Controller lock-on cone). The number is how much slower: 30 turns at 70% of Controller aim speed, 50 at half. Shots and lock-on are unchanged. 0: off. Needs the Aim camera. Default: 30."
     },
     {
       "key": "aim_assist_pull",
@@ -297,7 +290,7 @@
       "min": 0,
       "max": 100,
       "section": "Omni Controls Settings",
-      "description": "On a controller, while you push either stick the aim camera follows the enemy the crosshair is on by this share of its movement across the screen, as you strafe or it moves. It never turns the camera with both sticks at rest. Shots and lock-on are unchanged. 0: off. Needs the Aim camera. Default: 40."
+      "description": "On a controller, while you push either stick the aim camera follows the enemy the crosshair is on by this share of its movement across the screen, as you strafe or it moves: 100 keeps up with it fully, 40 with two fifths of it. It never turns the camera with both sticks at rest. Shots and lock-on are unchanged. 0: off. Needs the Aim camera. Default: 40."
     },
     {
       "key": "aim_mouse_sensitivity",
@@ -309,14 +302,6 @@
       "max": 300,
       "section": "Omni Controls Settings",
       "description": "How fast the mouse turns the aim camera, as a share of OpenRAC's mouse sensitivity: 100 the same, lower for finer aim. 0 off. Not aiming, the mouse follows OpenRAC's sensitivity. Default: 100."
-    },
-    {
-      "key": "firing_fixes",
-      "name": "Responsive weapons",
-      "type": "bool",
-      "default": true,
-      "section": "Omni Controls Settings",
-      "description": "Move freely while firing: no camera lock or slow turning, double jumps work, and the gloves throw the instant you fire. Off: as vanilla."
     },
     {
       "key": "modified_blaster",

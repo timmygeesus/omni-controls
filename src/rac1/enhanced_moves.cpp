@@ -451,8 +451,8 @@ void connect(openrac::Mod& mod) {
     if (s_cfg.water_jump && s_enter_state == nullptr) {
         mod.warn("The double jump out of the water needs a newer OpenRAC (hook entries): it stays off.");
     }
-    if (s_cfg.long_jump_strike && s_enter_state == nullptr) {
-        mod.warn("The hyper-strike out of a long jump needs a newer OpenRAC (hook entries): it stays off.");
+    if ((s_cfg.long_jump_strike || s_cfg.high_jump_strike) && s_enter_state == nullptr) {
+        mod.warn("The hyper-strike out of a long jump or high jump needs a newer OpenRAC (hook entries): it stays off.");
     }
 }
 
@@ -804,7 +804,9 @@ void water_jump_moves(const omni_tick& t) {
 
 void long_jump_strike(const omni_tick& t) {
     const int st = peek<int32_t>(hero_at(OMNI_HERO_STATE));
-    if (!s_cfg.long_jump_strike || s_enter_state == nullptr || omni_long_jump_for(st) == nullptr || !normal_ground()) {
+    const omni_long_jump* jump = omni_long_jump_for(st);
+    if (jump == nullptr || !(jump->high ? s_cfg.high_jump_strike : s_cfg.long_jump_strike) || s_enter_state == nullptr
+        || !normal_ground()) {
         return;
     }
     omni_strike_view v{};
@@ -821,7 +823,7 @@ void long_jump_strike(const omni_tick& t) {
         return;
     }
     s_enter_state(G1_STATE_WRENCH_SLAM, 1);
-    say("hyper-strike out of the long jump");
+    say(jump->high ? "hyper-strike out of the high jump" : "hyper-strike out of the long jump");
 }
 
 void hide_firing_for_double_jump(const omni_tick& t) {

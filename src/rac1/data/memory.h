@@ -132,7 +132,14 @@ enum {
     OMNI_HERO_FIRE_CAM = 0x20AA,      /* the same byte: firing holds the camera too */
     OMNI_HERO_HIDDEN = 0x20A5,        /* u8: 1, he and what he holds are not drawn (first person sets it, any state
                                          change clears it); the look state also reads it for his idle animation */
+    OMNI_HERO_HAND_SLOTS = 0xD00,     /* two ptrs: the animation slots that hold the item, his right hand's then his left's (0: none) */
+    OMNI_ANIM_SLOT_WEIGHT = 0x08,     /* f32 in such a slot: how much of it shows, 0 to 1 (the game eases it in and out) */
+    OMNI_ANIM_SLOT_SEQ_CHANGED = 0x30, /* s16: it is crossing to another sequence */
+    OMNI_ANIM_SLOT_BLENDING = 0x32,   /* u8: it is blending to or from the aiming pose */
+    OMNI_ANIM_SLOT_SIZE = 0x40,
+    OMNI_HERO_ITEM_HANDS = 0x20AB,    /* u8: how the item in his hand is held (the item table's word 6): G1_ITEM_HANDS_* */
     OMNI_HERO_ITEM_USE_LOCKED = 0x20AC,
+    OMNI_HERO_ITEM_HIDDEN = 0x20AF,   /* u8: 1, the item in his hand is not drawn (its hold animations let go) */
     OMNI_HERO_ITEM_PITCH = 0x684,     /* f32: the pitch his items aim at (the Suck Cannon's pull, L00 0x2DB7E8) */
     OMNI_HERO_ITEM_YAW = 0x688,       /* f32: ...and the yaw */
     OMNI_HERO_ITEM_PITCH_FROM_GUN = 0x22C8, /* s16: 1: the gun moby's own pitch (OMNI_MOBY_PITCH) is used instead */

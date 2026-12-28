@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "rac1/hand_hold.h"
 #include "rac1/throw_pose.h"
 
 static int g_fail = 0;
@@ -106,6 +107,57 @@ int main() {
         CHECK(end.key == 9 && end.next == 0 && std::fabs(end.blend - 0.5f) < 1e-5f);
         const CycleSample wrap = match_cycle(3, 1.0f, 4, 10);
         CHECK(wrap.key == 0 && wrap.next == 1 && wrap.blend == 0.0f);
+    }
+
+    // The left hand on a weapon (hand_hold.h): the arm bent onto a place puts its hand there, turned as asked.
+    {
+        using namespace hand_hold;
+        Arm arm;
+        arm.shoulder = Frame{about_axis(Vec3{0, 0, 1}, 0.3f), Vec3{0.1f, 0.5f, 2.0f}};
+        arm.upper = conj(about_axis(Vec3{1, 0, 0}, 0.4f));
+        arm.elbow = conj(about_axis(Vec3{0, 0, 1}, -0.9f));
+        arm.fore = conj(about_axis(Vec3{0, 1, 0}, 0.2f));
+        arm.hand = conj(about_axis(Vec3{1, 0, 0}, -0.3f));
+        arm.upper_at = Vec3{0.0f, 0.45f, 0.08f};
+        arm.elbow_at = Vec3{-0.12f, 1.37f, -0.30f};
+        arm.fore_at = Vec3{0.02f, 0.30f, 0.0f};
+        arm.hand_at = Vec3{0.10f, 0.86f, 0.0f};
+        const auto hand_of = [&](const Quat& upper, const Quat& elbow, const Quat& hand) {
+            const Frame u = under(arm.shoulder, upper, arm.upper_at);
+            const Frame e = under(u, elbow, arm.elbow_at);
+            return under(under(e, arm.fore, arm.fore_at), hand, arm.hand_at);
+        };
+        const Frame start = hand_of(arm.upper, arm.elbow, arm.hand);
+        // A place he reaches: a little off where the hand is, turned another way.
+        const Frame target{about_axis(Vec3{0, 1, 0}, 0.7f), add(start.place, Vec3{0.3f, -0.4f, 0.25f})};
+        const Solved s = solve(arm, target);
+        const Frame got = hand_of(s.upper, s.elbow, s.hand);
+        CHECK(length(sub(got.place, target.place)) < 1e-3f);
+        CHECK(std::fabs(std::fabs(got.turn.x * target.turn.x + got.turn.y * target.turn.y + got.turn.z * target.turn.z
+                                  + got.turn.w * target.turn.w) - 1.0f) < 1e-4f);
+        CHECK(s.short_by == 0.0f);
+        // Where the hand already is: nothing changes.
+        const Solved same = solve(arm, start);
+        const Frame still = hand_of(same.upper, same.elbow, same.hand);
+        CHECK(length(sub(still.place, start.place)) < 1e-3f);
+        CHECK(std::fabs(same.elbow.w - arm.elbow.w) < 1e-3f && std::fabs(same.upper.w - arm.upper.w) < 1e-3f);
+        // Past his reach: the arm points at it, and says how far short.
+        const Frame far{Quat{}, add(arm.shoulder.place, Vec3{0.0f, 9.0f, 0.0f})};
+        const Solved reach = solve(arm, far);
+        const Frame out = hand_of(reach.upper, reach.elbow, reach.hand);
+        const Frame root = under(arm.shoulder, reach.upper, arm.upper_at);
+        CHECK(reach.short_by > 5.0f);
+        CHECK(length(cross(normalise(sub(out.place, root.place)), normalise(sub(far.place, root.place)))) < 1e-3f);
+        // The place kept on the weapon: within and out_of undo each other; a steadying time of 0 follows at once.
+        const Frame on = within(arm.shoulder, start);
+        CHECK(length(sub(out_of(arm.shoulder, on).place, start.place)) < 1e-4f);
+        CHECK(length(sub(steadied(start, target, 0.02f, 0.0f, 9.0f, 9.0f).place, target.place)) < 1e-6f);
+        CHECK(std::fabs(steadied(start, target, 0.02f, 1.0f, 9.0f, 9.0f).place.x - (start.place.x + 0.3f * 0.02f)) < 1e-5f);
+        // A real move of the hand is followed at once: the kept place is never left further than the slack.
+        const Frame near = steadied(start, target, 0.02f, 1.0f, 0.05f, 0.1f);
+        CHECK(std::fabs(apart(near, target) - 0.05f) < 1e-4f);
+        CHECK(turned(near, target) < 0.1f + 1e-3f);
+        CHECK(apart(steadied(start, target, 0.02f, 1.0f, 0.0f, 0.0f), target) < 1e-6f);
     }
 
     std::printf("throw_pose: %s\n", g_fail ? "FAILED" : "ok");

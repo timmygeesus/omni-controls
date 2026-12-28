@@ -34,6 +34,8 @@ struct Config {
     // standing throw giving way while firing: enhanced_moves.h's Config since 1.2.533.)
     bool double_jump_throw = false; // the Bomb Glove throws in the double jump (fire_jump_hide)
     bool grapple_quiet = false;     // the grapple's fire state refused, the rope still starts (grapple_quiet.h)
+    bool pack_no_wait = false;       // the Thruster-Pack's long jump has no wait (Responsive movement's part, 1.2.666)
+    bool pack_landing_jump = false;  // landing with Ready held and Jump just pressed is the pack's jump (the same)
     bool stance_combo = false;         // Stance never crouches; Stance + Wrench throws, Stance + Jump pack jumps
     // The Stance + Wrench throw's catch plays this many times as fast (1 = its own; built in since 1.2.527)
     float catch_speed = stance_throw::kCatchSpeed;

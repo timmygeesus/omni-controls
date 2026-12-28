@@ -53,14 +53,17 @@ The **Crouch** setting picks what R1 does:
 
 Change them in the OpenRAC launcher, or in game in the Omni Controls tab.
 
+**Responsive movement** is one switch for everything that makes Ratchet answer sooner: his movement, the
+wrench, moving while firing and the pack changes. Jump height, Jump momentum and Pack long jump steering
+have their own settings.
+
 Tip: turn off OpenRAC's **Responsive controls** option.
 
 ## What stays on
 
 A few things have no setting: the mod's camera speed and second fire button, its keyboard bindings,
-a gentler movement stick, moving while the Swingshot fires, no Bomb Glove auto-aim outside the aim
-camera, target reticles drawn on their enemies, pack long jumps that chain, and no accidental glide
-from tapping Jump.
+moving while the Swingshot fires, no Bomb Glove auto-aim outside the aim camera, and target reticles
+drawn on their enemies.
 
 ## NTSC-U
 
@@ -102,11 +105,12 @@ Interactive Entertainment or Insomniac Games.
 - Steering in the packs' long jumps
 - A gentle push of the stick walks slowly
 - Tapping Jump fast no longer starts a pack glide by accident
+- The Thruster-Pack's flames and smoke last all the way up a double jump, even one pressed late
 
 **Wrench**
 - UYA's quicker wrench combos, same damage
 - Presses made a little early still count
-- A hyper-strike out of the packs' long jumps
+- A hyper-strike out of the packs' long jumps and high jumps
 
 **Ready**
 - Ready: R1 no longer stops him to crouch
@@ -114,6 +118,7 @@ Interactive Entertainment or Insomniac Games.
 - Ready + Jump does the pack jumps
 - Pack long jumps chain one after another on landing, with either pack
 - Ready sprint, with its own speed and animation
+- Standing still with Ready held, he drops into a half crouch
 - Or: Crouch as vanilla, or as a pack jump button
 
 **Strafing**
@@ -131,7 +136,8 @@ Interactive Entertainment or Insomniac Games.
 - Aim view: Centred or Over the shoulder, with Swap side
 - Aim distance: UYA, Normal or Close
 - Controller camera speed and aim speed
-- Aim assist on a controller: the aim camera slows on the enemy under the crosshair and follows it a little
+- Aim assist on a controller: the aim camera slows on the enemy under the crosshair and follows it a little,
+  each by its own percentage
 - Mouse look and mouse aim speed
 - The Visibomb fires where the camera looks, and its view glides in from the camera
 
@@ -157,6 +163,7 @@ Interactive Entertainment or Insomniac Games.
 - Mine and Decoy Gloves throw where you aim too
 - Modified Suck Cannon: fired enemies fly where you aim and burst
 - The Swingshot doesn't stop Ratchet when fired
+- His left hand stays on a two-handed weapon while he walks, runs and sprints
 
 **Keyboard and mouse**
 - The mod's own key bindings

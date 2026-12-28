@@ -16,7 +16,167 @@
       "section": "Controls",
       "type": "bool",
       "default": true,
-      "description": "On a controller, Ratchet answers the movement stick in a straight line after a small dead zone, as newer games do: a gentle push walks him slowly. Off: as vanilla (a push under about half does nothing). Leave OpenRAC's stick settings at their defaults with this on."
+      "description": "Part of Responsive movement: on a controller, Ratchet answers the movement stick in a straight line after a small dead zone, as newer games do: a gentle push walks him slowly. Off: as vanilla (a push under about half does nothing). Leave OpenRAC's stick settings at their defaults with this on."
+    },
+    {
+      "key": "responsive_running",
+      "name": "Running",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Responsive movement: UYA's running: speeding up, turning, stopping at once without a skid, and the run animation's rate. Off: as vanilla. Default: on."
+    },
+    {
+      "key": "responsive_stick_push",
+      "name": "Stick push",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Responsive movement: how far the movement stick counts as pushed, as in UYA. Off: as vanilla. Default: on."
+    },
+    {
+      "key": "responsive_air_speed",
+      "name": "Air speed",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Responsive movement: his speed in the air from a jump's start, as in UYA. Off: as vanilla. Default: on."
+    },
+    {
+      "key": "responsive_air_steer",
+      "name": "Air steering",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Responsive movement: steering in the air with the stick let go, as in UYA. Off: as vanilla. Default: on."
+    },
+    {
+      "key": "responsive_takeoff",
+      "name": "Jumps take off at once",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Responsive movement: the jump and the running jump leave the ground at once, as in UYA. Off: as vanilla. Default: on."
+    },
+    {
+      "key": "double_jump_push_time",
+      "name": "Double jump push time",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Responsive movement: the double jump's push lasts as long on PAL as on NTSC (0.13 s; vanilla PAL 0.2 s). Off: as vanilla. Default: on."
+    },
+    {
+      "key": "uya_crouch_entry",
+      "name": "Crouch: speed carried in",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Responsive movement: the speed he carries into the crouch is capped at UYA's. Off: as vanilla. Default: on."
+    },
+    {
+      "key": "uya_crouch_waits",
+      "name": "Crouch: waits",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Responsive movement: the crouch's waits (standing up once let go, a pack jump) are as long on PAL as on NTSC. Off: as vanilla. Default: on."
+    },
+    {
+      "key": "crouch_throw_exits",
+      "name": "Crouch throw: ways out",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Responsive movement: out of the crouch throw he can jump once the wrench has gone, run, or throw again, as in UYA. Off: as vanilla. Default: on."
+    },
+    {
+      "key": "crouch_throw_start",
+      "name": "Crouch throw: start",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Responsive movement: the crouch throw starts from standing, running or mid-combo, with UYA's quicker blend in. Off: as vanilla. Default: on."
+    },
+    {
+      "key": "thruster_long_jump_no_wait",
+      "name": "Thruster-Pack long jumps chain",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Responsive movement: with Ready held, the Thruster-Pack's long jump has no wait, so it chains on landing as the Heli-Pack's does. Off: as vanilla. Default: on."
+    },
+    {
+      "key": "pack_jump_on_landing",
+      "name": "Pack jump on landing",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Responsive movement: landing with Ready held and Jump just pressed gives the pack's jump, not a plain hop. Off: as vanilla. Default: on."
+    },
+    {
+      "key": "uya_wrench",
+      "name": "Responsive wrench",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Responsive movement: UYA's quicker wrench combos, and its timing for presses made a little early and for the hyper-strike. Same damage. Off: as vanilla. Default: on."
+    },
+    {
+      "key": "firing_free_camera",
+      "name": "Firing: no camera lock",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Responsive movement: the camera is not locked behind him while he fires. Off: as vanilla. Default: on."
+    },
+    {
+      "key": "firing_normal_turn",
+      "name": "Firing: normal turning",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Responsive movement: he turns at his normal rate while firing. Off: as vanilla. Default: on."
+    },
+    {
+      "key": "firing_double_jump",
+      "name": "Firing: double jump",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Responsive movement: Jump double jumps while he fires. Off: as vanilla. Default: on."
+    },
+    {
+      "key": "gloves_throw_at_once",
+      "name": "Gloves throw at once",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Responsive movement: the Bomb, Mine and Decoy Gloves and the Glove of Doom let go the moment you fire. Off: as vanilla. Default: on."
+    },
+    {
+      "key": "double_jump_glove_throw",
+      "name": "Bomb Glove throws in the double jump",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Responsive movement: the Bomb Glove throws during a double jump. Off: as vanilla. Default: on."
+    },
+    {
+      "key": "standing_throw_gives_way",
+      "name": "Standing throw gives way",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Responsive movement: a standing glove throw ends for the pushed stick once the throw has gone. Off: as vanilla. Default: on."
+    },
+    {
+      "key": "thruster_double_jump_flame",
+      "name": "Thruster-Pack flames in a late double jump",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Responsive movement: the Thruster-Pack's flames burn and leave smoke all the way up a double jump, whenever the second jump is pressed. Off: as vanilla, where a second jump pressed late, once he is already falling, shows the flames only for a moment and no smoke. Only how it looks changes. Default: on."
     },
     {
       "key": "glide_hold_time",
@@ -26,7 +186,7 @@
       "default": 20,
       "min": 0,
       "max": 60,
-      "description": "Tapping Jump fast never starts a pack glide by accident: a press that follows the one before it closely (Glide fast tap gap) glides only once it has been held this long, in hundredths of a second. A press on its own glides at once, as vanilla. 0: as vanilla always. Default: 20."
+      "description": "Part of Responsive movement: tapping Jump fast never starts a pack glide by accident: a press that follows the one before it closely (Glide fast tap gap) glides only once it has been held this long, in hundredths of a second. A press on its own glides at once, as vanilla. 0: as vanilla always. Default: 20."
     },
     {
       "key": "glide_mash_gap",
@@ -76,7 +236,15 @@
       "section": "Controls",
       "type": "bool",
       "default": true,
-      "description": "Part of Responsive wrench: Wrench during the Heli-Pack's or Thruster-Pack's long jump breaks it off with the hyper-strike, as in an ordinary jump. With Ready or Strafe held he throws the wrench, as in every jump. Off: as vanilla, Wrench does nothing there."
+      "description": "Part of Responsive movement: Wrench during the Heli-Pack's or Thruster-Pack's long jump breaks it off with the hyper-strike, as in an ordinary jump. With Ready or Strafe held he throws the wrench, as in every jump. Off: as vanilla, Wrench does nothing there."
+    },
+    {
+      "key": "high_jump_hyper_strike",
+      "name": "Hyper-strike from a pack high jump",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Responsive movement: Wrench during the Heli-Pack's or Thruster-Pack's high jump breaks it off with the hyper-strike, as in an ordinary jump. With Ready or Strafe held he throws the wrench, as in every jump. Off: as vanilla, Wrench does nothing there. Default: on."
     },
     {
       "key": "r2_shoot",
@@ -507,6 +675,34 @@
       "type": "bool",
       "default": true,
       "description": "The sprint plays the Sprint animation, in step with his run (an animation named Sprint from another mod is used in place of the mod's own). Only while he sprints in the normal run; anywhere else Ready shows nothing. Off: the sprint shows nothing. Default: on."
+    },
+    {
+      "key": "r1_stationary_crouch",
+      "name": "Ready pose (%)",
+      "section": "Animations",
+      "type": "int",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "description": "Standing still holding Ready, how far he goes toward the vanilla crouch: 100 the full crouch, 0 none. Not while moving or on ice. Needs Crouch on Pack jump or Ready. Default: 50."
+    },
+    {
+      "key": "left_hand_on_weapon",
+      "name": "Left hand stays on the weapon",
+      "section": "Animations",
+      "type": "bool",
+      "default": true,
+      "description": "With a weapon held in both hands, his left hand keeps one place on it while he stands, walks, runs or sprints: his left arm is bent to follow the weapon, whatever animation plays. Off: as vanilla (the hand only goes where the animation puts it, and the Sprint animation takes it off). Default: on."
+    },
+    {
+      "key": "left_hand_steady",
+      "name": "Left hand steadiness",
+      "section": "Animations",
+      "type": "int",
+      "default": 100,
+      "min": 0,
+      "max": 300,
+      "description": "How steady the left hand's place on the weapon is, in hundredths of a second: the place is where the game's own animation has the hand, averaged over this long. 0 follows the game's animation exactly (the hand wanders as in vanilla, but the Sprint animation no longer takes it off); higher holds it stiller. Needs Left hand stays on the weapon. Default: 100."
     },
     {
       "key": "everyday_face",

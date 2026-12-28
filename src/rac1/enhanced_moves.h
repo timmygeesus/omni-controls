@@ -76,6 +76,7 @@ struct Config {
     bool wrench = false;
     bool long_jump_strike = false;  // ...its part: Wrench breaks the packs' long jumps off with the hyper-strike
                                     // (long_jump_hyper_strike)
+    bool high_jump_strike = false;  // ...and the packs' high jumps (high_jump_hyper_strike)
     // Responsive weapons (firing_fixes): moving while firing
     bool firing_turn = false;       // he turns at his normal rate while firing (not strafing)
     bool fire_double_jump = false;  // the jump button double jumps while firing
