@@ -30,6 +30,23 @@ https://github.com/user-attachments/assets/3adaef56-940b-4836-a017-528d765cd5fc
 `%LOCALAPPDATA%\openrac\mod-data\omni-controls` (the mod makes it the first time you play). A saved change
 works at once.
 
+## What is Ready?
+
+Ready is the mod's take on R1, like the later games. Hold it and Ratchet drops into a half crouch he can
+still run in, ready to act:
+
+- Ready + Wrench throws the wrench.
+- Ready + Jump does the Heli-Pack and Thruster-Pack jumps.
+- Ready while running sprints.
+
+The **Crouch** setting picks what R1 does:
+
+- **Ready:** all of the above (the default).
+- **Pack jump:** no crouch at all; one press of R1 does the pack jump.
+- **Vanilla:** the vanilla crouch, unchanged.
+
+**Ready pose** turns the half crouch's look off, and **Ready sprint** at 0 takes the extra speed away.
+
 ## Settings
 
 Change them in the OpenRAC launcher, or in game in the Omni Controls tab.
