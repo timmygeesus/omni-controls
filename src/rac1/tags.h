@@ -38,7 +38,7 @@ enum class Tag {
     Strafing,       // this tick moves and turns as the strafe (not where the game moves him) (game.cpp)
     Backpedalling,  // strafing with the stick in his back half (game.cpp)
     Sprinting,      // the Stance sprint's speed is on (game.cpp sprinting)
-    SprintMoves,    // the sprint's body movement shows (running with Stance held, not strafing) (game.cpp)
+    SprintMoves,    // Ready shows the Sprint animation: running with Ready held, not strafing (game.cpp)
     StanceMoves,        // the Stance action moves him: held, not backpedalling (extras.cpp stance_moves)
     InQuickSelect,  // the Quick Select ring is up (extras.cpp quick_select_busy)
     // Debug

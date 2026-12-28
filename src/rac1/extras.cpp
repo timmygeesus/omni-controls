@@ -28,6 +28,7 @@
 #include "rac1/connect.h"
 #include "rac1/enhanced_moves.h"
 #include "rac1/game_access.h"
+#include "rac1/glide_hold.h"
 #include "rac1/grapple_quiet.h"
 #include "rac1/stance_throw.h"
 #include "rac1/strafe_input.h"
@@ -53,7 +54,6 @@ namespace hp = openrac::rac1;
 // (Where things sit in game memory, his states and his control modes: data/memory.h and
 // data/rac1_numbers.h, shared by every file.)
 
-constexpr int NOTHING = -2;          // no state starts
 constexpr int NO_PACK = -1;          // no pack in hand
 constexpr int THROW_WAIT = 45;       // ticks a throw's Wrench press waits for the wrench to come out
 constexpr int FLIGHT_WAIT = 20;      // ticks a press made while the wrench flies back waits for it
@@ -164,9 +164,11 @@ int pack_jump() {
         return G1_STATE_PACK_JUMP;
     }
 
-    // The Thruster-Pack's long jump, held back by its lockout.
+    // The Thruster-Pack's long jump: the same. The game holds it back by a wait of its own (OMNI_HERO_LONG_JUMP_LOCKOUT);
+    // not here (owner, 1.2.653: it chains on landing as the Heli-Pack's does. Until then a press in the wait was
+    // refused, and could come out as a plain hop).
     if (thruster && pushing) {
-        return peek<int32_t>(hero_at(OMNI_HERO_LONG_JUMP_LOCKOUT)) != 0 ? NOTHING : G1_STATE_PACK_LONG_JUMP;
+        return G1_STATE_PACK_LONG_JUMP;
     }
 
     // Otherwise each pack's high jump.
@@ -368,6 +370,17 @@ void fire_jump_restore() {
 
 namespace {
 
+// The game's jump straight out of a landing, with Ready's jump on (stance_combo) and Ready held. Landing in a jump
+// state with Jump pressed in the last 8 ticks, the game jumps again in that same tick, from inside the jump state
+// (the decomp's hero_items_and_hud.c, `rail_land_frames != 0` ... HERO_STATE_JUMP): before after_motion_input has
+// seen him on the ground, so s_stance_jump is not set and the jump came out plain, a small hop (1.2.656; the owner
+// met it chaining the Thruster-Pack's long jump. The Heli-Pack's long jump lands through the stop state, so its next
+// jump was always the ground's).
+bool landing_rebound() {
+    return s_cfg.stance_combo && stance_moves() && peek<int32_t>(hero_at(OMNI_HERO_RAIL_LAND)) != 0
+           && peek<int16_t>(hero_at(OMNI_HERO_UNK308)) != 1;
+}
+
 // The game's state changes: Stance's jump becomes the pack's, and Stance never crouches.
 template <class Original>
 int32_t enter_move_state(Original original, int32_t asked, int32_t force) {
@@ -407,8 +420,14 @@ int32_t enter_move_state(Original original, int32_t asked, int32_t force) {
         return 0;
     }
 
+    // The glide needs Jump held a moment (glide_hold.h): tapping fast, the game's ask is refused; it asks again
+    // every tick.
+    if (glide_hold::refuse(asked)) {
+        return 0;
+    }
+
     // The jump Stance asked for is the pack's.
-    if (s_stance_jump && (asked == G1_STATE_JUMP || asked == G1_STATE_RUN_JUMP)) {
+    if ((s_stance_jump || landing_rebound()) && (asked == G1_STATE_JUMP || asked == G1_STATE_RUN_JUMP)) {
         s_stance_jump = false;
         const int to = pack_jump();
         if (to == NO_PACK) {
@@ -417,9 +436,6 @@ int32_t enter_move_state(Original original, int32_t asked, int32_t force) {
         char line[64];
         std::snprintf(line, sizeof line, "Ready: state %#x for %#x", to, asked);
         say(line);
-        if (to == NOTHING) {
-            return 0;
-        }
         s_entering = true;
         struct Reset {
             ~Reset() { s_entering = false; }
@@ -718,10 +734,6 @@ float planar_angle(float angle) {
 
 bool stance_moves() {
     return s_stance_held && !tags::has(tags::Tag::Backpedalling);
-}
-
-bool stance_held() {
-    return s_stance_held;
 }
 
 // Around his animation advance: the Stance throw's crouch throw (stance_throw.h), with this file's time units.

@@ -19,6 +19,26 @@
       "description": "On a controller, Ratchet answers the movement stick in a straight line after a small dead zone, as newer games do: a gentle push walks him slowly. Off: as vanilla (a push under about half does nothing). Leave OpenRAC's stick settings at their defaults with this on."
     },
     {
+      "key": "glide_hold_time",
+      "name": "Glide hold time (1/100 s)",
+      "section": "Controls",
+      "type": "int",
+      "default": 20,
+      "min": 0,
+      "max": 60,
+      "description": "Tapping Jump fast never starts a pack glide by accident: a press that follows the one before it closely (Glide fast tap gap) glides only once it has been held this long, in hundredths of a second. A press on its own glides at once, as vanilla. 0: as vanilla always. Default: 20."
+    },
+    {
+      "key": "glide_mash_gap",
+      "name": "Glide fast tap gap (1/100 s)",
+      "section": "Controls",
+      "type": "int",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "description": "For Glide hold time: a Jump press counts as a fast tap when it comes within this long of the press before it, in hundredths of a second. Higher: slower tapping is caught too, but a quick second press meant to glide waits more often. 0: no press counts, as vanilla. Default: 30."
+    },
+    {
       "key": "uya_edge_jump",
       "name": "Edge jump time",
       "section": "Controls",
@@ -471,96 +491,6 @@
       "description": "Standing still with the R.Y.N.O. for 5 s without touching the controller, Ratchet plays the pause menu's R.Y.N.O. demo as an idle, then eases back. Any button, the stick, a move or a weapon change blends it out. Looks only."
     },
     {
-      "key": "r1_stationary_crouch",
-      "name": "Ready pose: whole pose while standing (%)",
-      "section": "Animations",
-      "type": "int",
-      "default": 50,
-      "min": 0,
-      "max": 100,
-      "description": "Standing still holding Ready, how far he blends toward the full vanilla crouch: 0 his standing pose, 100 the full crouch. Needs Ready pose. Default: 50."
-    },
-    {
-      "key": "r1_crouch_body",
-      "name": "Ready pose: body (%)",
-      "section": "Animations",
-      "type": "int",
-      "default": 75,
-      "min": 0,
-      "max": 100,
-      "description": "How far his spine and neck bend as in the crouch, over his own movement (the run's twist and arm swing go on): 0 none, 100 full. Default: 75."
-    },
-    {
-      "key": "r1_crouch_head_follow",
-      "name": "Ready pose: head follows shoulders (%)",
-      "section": "Animations",
-      "type": "int",
-      "default": 50,
-      "min": 0,
-      "max": 100,
-      "description": "How much his head follows his shoulders while holding Ready: 100 fully (tilting, swaying and turning with them), 0 not at all (steady, looking ahead as normal). Default: 50."
-    },
-    {
-      "key": "r1_crouch_left_arm",
-      "name": "Ready pose: left arm (%)",
-      "section": "Animations",
-      "type": "int",
-      "default": 0,
-      "min": 0,
-      "max": 100,
-      "description": "How far his left arm goes toward the crouch, over its own swing: 0 none, 100 full. Default: 0."
-    },
-    {
-      "key": "r1_crouch_right_arm",
-      "name": "Ready pose: right arm (%)",
-      "section": "Animations",
-      "type": "int",
-      "default": 0,
-      "min": 0,
-      "max": 100,
-      "description": "How far his right arm goes toward the crouch, over its own swing: 0 none, 100 full. Default: 0."
-    },
-    {
-      "key": "r1_crouch_face",
-      "name": "Ready pose: face (%)",
-      "section": "Animations",
-      "type": "int",
-      "default": 60,
-      "min": 0,
-      "max": 100,
-      "description": "How far his face scrunches as in the crouch: 0 normal, 100 full. Default: 60."
-    },
-    {
-      "key": "r1_crouch_legs",
-      "name": "Ready pose: legs (%)",
-      "section": "Animations",
-      "type": "int",
-      "default": 90,
-      "min": 0,
-      "max": 100,
-      "description": "How much crouch his hips, legs and tail keep between standing and moving. Default: 90."
-    },
-    {
-      "key": "r1_crouch_ears",
-      "name": "Ready pose: ears droop (%)",
-      "section": "Animations",
-      "type": "int",
-      "default": 0,
-      "min": 0,
-      "max": 100,
-      "description": "Holding Ready, his ears droop back as at low health, over their own movement (like wind in his fur): 0 normal, 100 fully drooped. Default: 0."
-    },
-    {
-      "key": "r1_crouch_ears_perk",
-      "name": "Ready pose: ears perk (%)",
-      "section": "Animations",
-      "type": "int",
-      "default": 0,
-      "min": 0,
-      "max": 100,
-      "description": "Holding Ready, his ears prick up, as with a heavy weapon, over their own movement: 0 normal, 100 fully up (approximated: the low-health droop reversed). With the droop up too, they cancel out. Default: 0."
-    },
-    {
       "key": "r1_throw_catch_speed",
       "name": "Ready throw: catch speed (%)",
       "section": "Animations",
@@ -576,47 +506,7 @@
       "section": "Animations",
       "type": "bool",
       "default": true,
-      "description": "The sprint plays the Sprint animation, in step with his run (an animation named Sprint from another mod is used in place of the mod's own). With Ready pose off only its arms play. Off: his run changed by the four sliders below, which with it on count only while he walks. Default: on."
-    },
-    {
-      "key": "r1_sprint_arm_swing",
-      "name": "Ready sprint: arm swing (%)",
-      "section": "Animations",
-      "type": "int",
-      "default": 140,
-      "min": 0,
-      "max": 200,
-      "description": "His arm swing while sprinting: 100 his normal run, 200 twice as big, 0 none. Default: 140."
-    },
-    {
-      "key": "r1_sprint_chest_twist",
-      "name": "Ready sprint: chest twist (%)",
-      "section": "Animations",
-      "type": "int",
-      "default": 100,
-      "min": 0,
-      "max": 200,
-      "description": "His chest twist each step while sprinting (shoulders, arms and head turning with it): 100 his normal run, 200 twice as much, 0 none. Default: 100."
-    },
-    {
-      "key": "r1_sprint_skate_left_arm",
-      "name": "Ready sprint: skate left arm (%)",
-      "section": "Animations",
-      "type": "int",
-      "default": 0,
-      "min": 0,
-      "max": 100,
-      "description": "Ready sprint: the left arm from running (0) to the full ice-skate animation (100), one skate cycle per run cycle. Needs a planet with the ice-skate animation visited once a session. Default: 0."
-    },
-    {
-      "key": "r1_sprint_skate_right_arm",
-      "name": "Ready sprint: skate right arm (%)",
-      "section": "Animations",
-      "type": "int",
-      "default": 0,
-      "min": 0,
-      "max": 100,
-      "description": "Ready sprint: the right arm from running (0) to the full ice-skate animation (100), one skate cycle per run cycle. Needs a planet with the ice-skate animation visited once a session. Default: 0."
+      "description": "The sprint plays the Sprint animation, in step with his run (an animation named Sprint from another mod is used in place of the mod's own). Only while he sprints in the normal run; anywhere else Ready shows nothing. Off: the sprint shows nothing. Default: on."
     },
     {
       "key": "everyday_face",
@@ -626,7 +516,7 @@
       "default": 0,
       "min": 0,
       "max": 100,
-      "description": "The crouch's scrunched face whenever Ratchet stands, walks or runs, under his own idle and face animations: 0 normal, 100 full. Holding Ready shows the higher of this and Ready pose: face (never added). Works with any Crouch choice. Default: 0."
+      "description": "The crouch's scrunched face whenever Ratchet stands, walks or runs, under his own idle and face animations: 0 normal, 100 full. Works with any Crouch choice. Default: 0."
     },
     {
       "key": "aim_laser",

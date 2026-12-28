@@ -136,7 +136,7 @@ void look_before(const G1Weapon* w) {
     }
     s_look_at = game::pad_at(OMNI_PAD_HELD);
     s_look_was = game::peek<std::uint32_t>(s_look_at);
-    s_look_shown = s_look_was | OMNI_PAD_L1;
+    s_look_shown = s_look_was | G1_BUTTON_LOOK;
     game::poke<std::uint32_t>(s_look_at, s_look_shown);
 }
 

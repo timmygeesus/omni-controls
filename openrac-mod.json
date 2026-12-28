@@ -2,7 +2,7 @@
   "format": 2,
   "id": "omni-controls",
   "name": "Omni Controls",
-  "version": "1.2.649",
+  "version": "1.2.656",
   "author": "Omni Controls",
   "description": "Controls between vanilla Ratchet & Clank and the modern games: UYA's movement, jumps, wrench and camera, strafing, the Modern camera and aim camera, crosshairs, a second fire button, quick wrench throws, Ready (a half crouch you can move in, with its throw, pack jumps and sprint), and the modified Blaster, Devastator, R.Y.N.O., Bomb Glove and Suck Cannon. Each one can be set on its own.",
   "license": "GPL-3.0-or-later",
@@ -118,7 +118,7 @@
       "type": "choice",
       "default": "combo",
       "section": "Omni Controls Settings",
-      "description": "What Crouch does. Vanilla: the vanilla crouch, unchanged. Pack jump: no crouch; pressing Ready does the pack's long jump (running) or high jump (standing). Ready: hold Ready for a half crouch you can still move in; Ready + Wrench throws the wrench ahead at once, Ready + Jump does the pack jumps.",
+      "description": "What Crouch does. Vanilla: the vanilla crouch, unchanged. Pack jump: no crouch; pressing Ready does the pack's long jump (running) or high jump (standing). Ready: holding Ready no longer stops him to crouch; Ready + Wrench throws the wrench ahead at once, Ready + Jump does the pack jumps, Ready while running sprints.",
       "choices": [
         {
           "value": "crouch",
@@ -135,14 +135,6 @@
       ]
     },
     {
-      "key": "r1_ready_stance",
-      "name": "Ready pose",
-      "type": "bool",
-      "default": true,
-      "section": "Omni Controls Settings",
-      "description": "Holding Ready, he stays slightly crouched and can still run. Looks only. Needs Crouch on Pack jump or Ready."
-    },
-    {
       "key": "stance_sprint_speed",
       "name": "Ready sprint (%)",
       "type": "int",
@@ -150,7 +142,7 @@
       "min": 0,
       "max": 100,
       "section": "Omni Controls Settings",
-      "description": "Hold Ready while running to sprint, this much faster: 100 a fifth faster, 50 a tenth. 0: no faster than his run, still leaning forward (Ready pose). Needs Crouch on Pack jump or Ready. Default: 50."
+      "description": "Hold Ready while running to sprint, this much faster: 100 a fifth faster, 50 a tenth. 0: no faster than his run; the Sprint animation still plays. Needs Crouch on Pack jump or Ready. Default: 50."
     },
     {
       "key": "strafing",

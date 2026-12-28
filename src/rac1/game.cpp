@@ -56,7 +56,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetEnvironmentVariableA
 #include "rac1/stick_response.h"
 #include "rac1/mouse_aim.h"
 #include "rac1/prompt_text.h"
-#include "rac1/r2_shoot.h"
+#include "rac1/shoot.h"
 #include "rac1/overlay.h"
 #include "rac1/keeps_target.h"
 #include "rac1/ryno.h"
@@ -70,6 +70,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetEnvironmentVariableA
 #include "rac1/gloves.h"
 #include "rac1/lob.h"
 #include "rac1/suck_cone.h"
+#include "rac1/glide_hold.h"
 #include "rac1/grapple_quiet.h"
 #include "rac1/camera_style.h"
 #include "rac1/modes.h"
@@ -153,7 +154,7 @@ struct Options {
     bool gloves = false;         // gloves.cpp runs
     bool gold_switch = false;    // Debug: the , key turns the weapon in hand gold or back (gold_switch.cpp)
     // Buttons and wrench
-    bool r2_shoot = false;      // Shoot is Fire, when it isn't a strafe button
+    bool shoot = false;         // Shoot is Fire, when it isn't a strafe button
     bool key_bindings = false;  // the keyboard and mouse keys from the bindings file (key_bindings.cpp)
     bool mouse_aim = false;     // the mouse turns the passive camera (mouse_aim.cpp)
     int mouse_camera_speed = 0; // "Mouse camera speed (%)": percent of OpenRAC's own mouse camera (its sensitivity), not aiming
@@ -186,6 +187,8 @@ struct Options {
     // "Aim assist slowdown (%)" and "Aim assist pull (%)" (aim_assist_slowdown, aim_assist_pull; 0..1, 0 off; 1.2.647):
     // aim_assist.h.
     float assist_slowdown = 0.0f, assist_pull = 0.0f;
+    // "Glide hold time" (glide_hold_time, hundredths of a second; 0 vanilla; 1.2.654): glide_hold.h.
+    float glide_hold = 0.0f, glide_mash_gap = 0.0f;  // (glide_mash_gap: 1.2.655)
     bool wall_from_him = false;    // "Wall test from Ratchet" (camera_wall_from_him, 1.2.610: wall_from)
     bool smooth_height = false;    // "Camera height moves smoothly" (look_z_step, 1.2.387)
     bool soft_walls = false;       // "Camera eases round walls" (soft_wall_room / soft_wall_step, 1.2.389)
@@ -202,7 +205,7 @@ struct Options {
     bool stick_response = false;  // "Movement stick: modern response": a straight line after a small dead zone (stick_response.h)
     float follow = 0.0f;        // ...its amount, 1 = 100%
     bool sprint = false;        // Stance held while running: faster (Stance not the crouch)
-    bool sprint_shows = false;  // ...and the sprint's body movement: with the speed, or alone (the slider at 0)
+    bool sprint_shows = false;  // ...and shows the Sprint animation: with the speed, or alone (the slider at 0)
     float sprint_speed = 1.10f; // ...by this much (1.10 = 10% faster)
     // The game's camera handling: OMNI_CAMERA_UYA (Camera type Responsive Classic, and under the mod's cameras) or
     // OMNI_CAMERA_RAC1 (Classic) (move/camera.h)
@@ -1435,7 +1438,7 @@ void side_swap_from_pad() {
 }
 
 // Hook: the first pad's report. Undo last tick's pad and camera edits, let the game read the pad,
-// apply Shoot (r2_shoot.cpp), then - on foot with the strafe on - keep the strafe buttons for the mod and
+// apply Shoot (shoot.cpp), then - on foot with the strafe on - keep the strafe buttons for the mod and
 // hide them from the hero code.
 template <class Original>
 void on_pad_report(Original original, gaddr pad_address, gaddr report, int32_t size) {
@@ -1448,7 +1451,8 @@ void on_pad_report(Original original, gaddr pad_address, gaddr report, int32_t s
     if (!first_pad) {
         return;
     }
-    r2_shoot::after_pad_poll();
+    shoot::after_pad_poll();
+    glide_hold::after_pad_poll(tick_seconds());
     side_swap_from_pad();
 
     // Strafing asked: the player's own input (strafe_input.h), never the hero's pad copies, which the Quick Select
@@ -2478,7 +2482,7 @@ float share_of_100(int value, int lo = 0, int hi = 100) {
 // ==== What each feature needs: one line each (owner, 1.2.161) ====
 // Switches off every feature whose need is off, once read_options has read them all, and sets what comes with a
 // feature. (The three camera answers: whether the Aim camera, one of the mod's cameras, the Modern camera is on.)
-void settle_needs(const extras::Config& extra_cfg, bool& ready_stance, throw_swing::Amounts& pose_amounts,
+void settle_needs(const extras::Config& extra_cfg, throw_swing::Amounts& pose_amounts,
                   bool aim_camera_on, bool passive_camera_on, bool modern_camera_on, int follow_percent) {
     // A feature that only works with something else on says so here, not hidden in the line that reads
     // its setting. Whose need is off is switched off, in this order (a line may need one above it). To
@@ -2526,7 +2530,6 @@ void settle_needs(const extras::Config& extra_cfg, bool& ready_stance, throw_swi
         {&opt.ryno_beep, &opt.ryno_marks},                  // ...its marker beep: its marks
         {&opt.keeps_target, &opt.devastator_crosshair_aim}, // a Devastator missile keeps its target: the homing rule's green marker...
         {&opt.keeps_target, &opt.strafe_on},                // ...which is strafing's
-        {&ready_stance, &stance_not_crouch},               // Stance pose: Stance not the crouch
         {&opt.sprint, &stance_not_crouch},                 // Stance sprint: Stance not the crouch
     };
     for (const FeatureNeed& n : needs) {
@@ -2544,13 +2547,15 @@ void settle_needs(const extras::Config& extra_cfg, bool& ready_stance, throw_swi
     // What comes with a feature, once its needs are settled.
     opt.mods_camera = passive_camera_on;      // the passive camera itself
     opt.one_camera = passive_camera_on;    // was "one_camera": written into the game's own camera
-    // The sprint's body movement: whenever he sprints; with no speed boost, the Sprint animation is the Ready pose running.
-    opt.sprint_shows = opt.sprint || (ready_stance && pose_amounts.sprint_clip);
+    // Ready shows one thing, the Sprint animation, and only while he sprints (the tag SprintMoves, below): whenever
+    // Ready is his action, with the speed boost or without (the slider at 0: owner, 1.2.624). Nothing anywhere else
+    // (owner, 1.2.652: no Ready pose).
+    opt.sprint_shows = pose_amounts.sprint_clip && stance_not_crouch;
     pose_amounts.sprint = opt.sprint_shows;
 }
 
 void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_moves::Config& moves_cfg,
-                  bool& throw_swing, bool& ready_stance, throw_swing::Amounts& pose_amounts) {
+                  bool& throw_swing, throw_swing::Amounts& pose_amounts) {
     const SettingReader mod{game_mod};
     g_used.clear();
     // (No "Style" since 1.2.530, owner: play_style, 1.2.528-1.2.529, picked the developer settings' values.)
@@ -2722,7 +2727,7 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
     opt.glove_no_classic_lock = mod.setting<bool>("gloves_no_classic_lock");
 
     // "Shoot" (r2_shoot)
-    opt.r2_shoot = mod.setting<bool>("r2_shoot");
+    opt.shoot = mod.setting<bool>("r2_shoot");
 
     // "Keyboard and mouse bindings" (keyboard_bindings): the keys from the bindings file.
     opt.key_bindings = mod.setting<bool>("keyboard_bindings");
@@ -2794,6 +2799,8 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
     // "Aim assist slowdown (%)", "Aim assist pull (%)" (1.2.647): aim_assist.h. 0: off.
     opt.assist_slowdown = share_of_100(mod.setting<int>("aim_assist_slowdown"));
     opt.assist_pull = share_of_100(mod.setting<int>("aim_assist_pull"));
+    opt.glide_hold = static_cast<float>(mod.setting<int>("glide_hold_time")) / 100.0f;
+    opt.glide_mash_gap = static_cast<float>(mod.setting<int>("glide_mash_gap")) / 100.0f;
     // "Wall pull-in time", "Wall look-ahead" (hundredths of a second; 1.2.608)
     opt.wall_in = static_cast<float>(std::clamp(mod.setting<int>("camera_wall_in_time"), 0, 50)) * 0.01f;
     opt.wall_ahead = static_cast<float>(std::clamp(mod.setting<int>("camera_wall_look_ahead"), 0, 100)) * 0.01f;
@@ -2845,22 +2852,8 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
     // comes with either way of throwing: strafe + Square or Stance + Wrench (Stance set to Combo).
     throw_swing = extra_cfg.quick_throw || extra_cfg.stance_combo;
 
-    // "Ready pose" (r1_ready_stance; "Stance pose" until 1.2.538; owner 1.2.527: no longer testing): instead of the crouch, while Stance is held he
-    // stays a little crouched and can still run (a share of the crouch blended onto him); needs Stance not to be the
-    // crouch (Crouch "Pack jump" or "Ready"). A picture only.
-    ready_stance = mod.setting<bool>("r1_ready_stance");
-
-    // Its parts, and the everyday face (developer settings since 1.2.528; built in 1.2.527): each 0 to 100 percent,
-    // how far that part goes toward the full crouch.
-    pose_amounts.stationary_crouch = share_of_100(mod.setting<int>("r1_stationary_crouch"));
-    pose_amounts.body = share_of_100(mod.setting<int>("r1_crouch_body"));
-    pose_amounts.left_arm = share_of_100(mod.setting<int>("r1_crouch_left_arm"));
-    pose_amounts.right_arm = share_of_100(mod.setting<int>("r1_crouch_right_arm"));
-    pose_amounts.head_follow = share_of_100(mod.setting<int>("r1_crouch_head_follow"));
-    pose_amounts.ears = share_of_100(mod.setting<int>("r1_crouch_ears"));
-    pose_amounts.ears_perk = share_of_100(mod.setting<int>("r1_crouch_ears_perk"));
-    pose_amounts.face = share_of_100(mod.setting<int>("r1_crouch_face"));
-    pose_amounts.legs = share_of_100(mod.setting<int>("r1_crouch_legs"));
+    // The everyday face (a developer setting since 1.2.528): 0 to 100 percent, how far his face goes toward the crouch's.
+    // (The Ready pose, r1_ready_stance and its parts' sliders, until 1.2.651: removed-features/ready_pose_and_layered_sprint.)
     pose_amounts.everyday_face = share_of_100(mod.setting<int>("everyday_face"));
 
     // "Ready sprint" (r1_sprint; "Stance sprint" until 1.2.538; owner 1.2.527: no longer testing): his run while Stance is held becomes a speed
@@ -2868,20 +2861,14 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
     // the most, kSprintMost percent faster than his run (100 = 20% faster, 50 = 10%). (r1_sprint_speed until 1.2.528:
     // 0 to 100 percent faster; a new key so an old saved value isn't read on the new scale.)
     constexpr int kSprintMost = 20;
-    // 0 is no speed boost (1.2.599, owner; its own switch r1_sprint until then); the Ready pose's Sprint animation still
+    // 0 is no speed boost (1.2.599, owner; its own switch r1_sprint until then); the Sprint animation still
     // plays (1.2.624, owner: sprint_shows, below).
     const int sprint_percent = std::clamp(mod.setting<int>("stance_sprint_speed"), 0, 100);
     opt.sprint = sprint_percent > 0;
     opt.sprint_speed = 1.0f + static_cast<float>(sprint_percent * kSprintMost) / 10000.0f;
     // "Ready sprint: Sprint animation" (sprint_animation, 1.2.623): the sprint plays the Sprint animation (sprint_clip.h) in
-    // step with his run. Off: his run changed by the numbers below, as until 1.2.622.
+    // step with his run. Off: the sprint shows nothing (until 1.2.651, his run changed by numbers).
     pose_amounts.sprint_clip = mod.setting<bool>("sprint_animation");
-    // His running movement while sprinting (developer settings since 1.2.528; built in 1.2.527): arm swing and chest
-    // twist 0 to 200 (100 = his own), each arm toward the ice skate's wide stance 0 to 100.
-    pose_amounts.arm_swing = share_of_100(mod.setting<int>("r1_sprint_arm_swing"), 0, 200);
-    pose_amounts.chest_twist = share_of_100(mod.setting<int>("r1_sprint_chest_twist"), 0, 200);
-    pose_amounts.skate_left = share_of_100(mod.setting<int>("r1_sprint_skate_left_arm"));
-    pose_amounts.skate_right = share_of_100(mod.setting<int>("r1_sprint_skate_right_arm"));
 
     // The Stance + Wrench throw's catch speed, standing (the game's crouch throw, extras.cpp) or moving
     // (throw_swing.cpp), 100 its own speed to 300 (a developer setting since 1.2.528; built in 1.2.527).
@@ -2935,7 +2922,7 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
     extra_cfg.trace = opt.trace;
     moves_cfg.trace = opt.trace;
 
-    settle_needs(extra_cfg, ready_stance, pose_amounts, aim_camera_on, passive_camera_on, modern_camera_on, follow_percent);
+    settle_needs(extra_cfg, pose_amounts, aim_camera_on, passive_camera_on, modern_camera_on, follow_percent);
 }
 
 // ==== end of the setting groups ====
@@ -3359,10 +3346,8 @@ void take_hero_hooks(openrac::Mod& mod) {
 
 // What is on, as one line for the log (the settings pass ends with it).
 std::string settings_summary(openrac::Mod& mod, bool strafe, bool extra, const throw_swing::Amounts& pose_amounts,
-                             bool throw_swing, bool ready_stance) {
+                             bool throw_swing) {
     const bool everyday_face = pose_amounts.everyday_face > 0.0f;
-    const bool sprint_moves = opt.sprint && (pose_amounts.arm_swing != 1.0f || pose_amounts.chest_twist != 1.0f
-                                             || pose_amounts.skate_left > 0.0f || pose_amounts.skate_right > 0.0f);
     std::string summary = "Disc: " + std::string(mod.version());
     summary += std::string(". Running: ") + (enhanced_moves::config().running ? "Responsive" : "Vanilla");
     summary += std::string(". Air control: ") + (enhanced_moves::config().air ? "Responsive" : "Vanilla");
@@ -3374,7 +3359,7 @@ std::string settings_summary(openrac::Mod& mod, bool strafe, bool extra, const t
         summary += opt.flips ? ", flips" : "";
         summary += ", hip twist";
     }
-    if (opt.r2_shoot) {
+    if (opt.shoot) {
         summary += ". Shoot";
     }
     if (opt.key_bindings) {
@@ -3461,13 +3446,6 @@ std::string settings_summary(openrac::Mod& mod, bool strafe, bool extra, const t
     if (throw_swing) {
         summary += ", throw swing (head kept)";
     }
-    if (ready_stance) {
-        auto pc = [](float v) { return std::to_string(std::lround(v * 100.0f)) + "%"; };
-        summary += ", Ready pose (body " + pc(pose_amounts.body) + ", head follows shoulders " + pc(pose_amounts.head_follow) + ", left arm " + pc(pose_amounts.left_arm)
-                   + ", right arm " + pc(pose_amounts.right_arm) + ", face " + pc(pose_amounts.face) + ", legs "
-                   + pc(pose_amounts.legs) + ", ears droop " + pc(pose_amounts.ears) + ", perk "
-                   + pc(pose_amounts.ears_perk) + ")";
-    }
     summary += demo_idle::summary();
     if (opt.crosshair_targeting && opt.reticles != lock_cam::Reticles::Off) {
         summary += ", auto-aim on the crosshair's enemy";
@@ -3507,13 +3485,8 @@ std::string settings_summary(openrac::Mod& mod, bool strafe, bool extra, const t
     }
     if (opt.sprint) {
         summary += ", Ready sprint +" + std::to_string(static_cast<int>(std::lround((opt.sprint_speed - 1.0f) * 100.0f))) + "%";
-        if (pose_amounts.sprint_clip) {
+        if (opt.sprint_shows) {
             summary += " (the Sprint animation)";
-        } else if (sprint_moves) {
-            summary += " (arm swing " + std::to_string(std::lround(pose_amounts.arm_swing * 100.0f)) + "%, chest twist "
-                       + std::to_string(std::lround(pose_amounts.chest_twist * 100.0f)) + "%, skate arms "
-                       + std::to_string(std::lround(pose_amounts.skate_left * 100.0f)) + "% / "
-                       + std::to_string(std::lround(pose_amounts.skate_right * 100.0f)) + "%)";
         }
     } else if (opt.sprint_shows) {
         summary += ", Ready run: the Sprint animation, no speed boost";
@@ -3530,9 +3503,8 @@ void configure(openrac::Mod& mod) {
     extras::Config extra_cfg;
     enhanced_moves::Config moves_cfg;
     bool throw_swing = false;
-    bool ready_stance = false;
     throw_swing::Amounts pose_amounts;
-    read_options(mod, extra_cfg, moves_cfg, throw_swing, ready_stance, pose_amounts);
+    read_options(mod, extra_cfg, moves_cfg, throw_swing, pose_amounts);
     if (!first) {
         // The start-only settings keep the start's values (developer-settings.json's start_only; setting_is_live).
         opt.key_bindings = g_start.key_bindings;
@@ -3581,7 +3553,7 @@ void configure(openrac::Mod& mod) {
     opt.hook_update = movement;
     opt.hook_velocity = strafe || moves_cfg.running;
 
-    r2_shoot::load(opt.r2_shoot, opt.buttons.shoot);
+    shoot::load(opt.shoot, opt.buttons.shoot);
     if (first) {
         offer_camera_service(mod);
     }
@@ -3596,6 +3568,7 @@ void configure(openrac::Mod& mod) {
     lock_cam::set_crosshair_targeting(G1_ITEM_SUCK_CANNON, opt.suck_crosshair_aim);
     lock_cam::set_cones(opt.mouse_cone, opt.pad_cone);
     aim_assist::set(opt.assist_slowdown, opt.assist_pull, opt.trace);
+    glide_hold::set(opt.glide_hold, opt.glide_mash_gap);
     lock_cam::set_target_objects(opt.target_objects);
     world_markers::set_opacity(opt.crosshair_opacity, opt.reticle_opacity);
     world_markers::set_hidden(opt.reticles != lock_cam::Reticles::Shown);
@@ -3656,7 +3629,7 @@ void configure(openrac::Mod& mod) {
     if (first) {
         skeleton::reset();
     }
-    throw_swing::load(mod, throw_swing, ready_stance, opt.grapple_fire_pose, pose_amounts, opt.trace);
+    throw_swing::load(mod, throw_swing, opt.grapple_fire_pose, pose_amounts, opt.trace);
     opt.demo_idle = demo_idle::load(mod, opt.demo_idles, opt.trace);
     if (first && opt.trace && opt.demo_idles.browser) {  // (both on the ] key since 1.2.366)
         mod.warn("Demo browser: its ] key also writes the Trace mark.");
@@ -3741,7 +3714,7 @@ void configure(openrac::Mod& mod) {
         missing += g_hooks_missing;
     }
     // One summary line in the log.
-    std::string summary = settings_summary(mod, strafe, extra, pose_amounts, throw_swing, ready_stance);
+    std::string summary = settings_summary(mod, strafe, extra, pose_amounts, throw_swing);
     summary += "." + missing;
     mod.info(first ? summary : "Settings changed while playing. " + summary);
     developer_link::taken(g_used);  // the developer program's status file, and its note on screen

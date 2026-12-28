@@ -35,8 +35,7 @@ works at once.
 
 ## What is Ready?
 
-Ready is the mod's take on R1, like the later games. Hold it and Ratchet drops into a half crouch he can
-still run in, ready to act:
+Ready is the mod's take on R1, like the later games. Hold it and Ratchet keeps moving, ready to act:
 
 - Ready + Wrench throws the wrench.
 - Ready + Jump does the Heli-Pack and Thruster-Pack jumps.
@@ -45,10 +44,10 @@ still run in, ready to act:
 The **Crouch** setting picks what R1 does:
 
 - **Ready:** all of the above (the default).
-- **Pack jump:** no crouch at all; one press of R1 does the pack jump.
+- **Pack jump:** one press of R1 does the pack jump.
 - **Vanilla:** the vanilla crouch, unchanged.
 
-**Ready pose** turns the half crouch's look off, and **Ready sprint** at 0 takes the extra speed away.
+**Ready sprint** at 0 takes the extra speed away.
 
 ## Settings
 
@@ -60,7 +59,8 @@ Tip: turn off OpenRAC's **Responsive controls** option.
 
 A few things have no setting: the mod's camera speed and second fire button, its keyboard bindings,
 a gentler movement stick, moving while the Swingshot fires, no Bomb Glove auto-aim outside the aim
-camera, and target reticles drawn on their enemies.
+camera, target reticles drawn on their enemies, pack long jumps that chain, and no accidental glide
+from tapping Jump.
 
 ## NTSC-U
 
@@ -95,11 +95,13 @@ Interactive Entertainment or Insomniac Games.
 - Jumps leave the ground at once
 - A moment longer to jump after running off an edge
 - UYA's jump out of the water, with a double jump and a glide
+- UYA's double jump under a low ceiling
 - UYA's quicker crouch and crouch throw
 - Jump height: Vanilla, or UYA (not recommended)
 - Jump momentum: running speed kept into and out of jumps
 - Steering in the packs' long jumps
 - A gentle push of the stick walks slowly
+- Tapping Jump fast no longer starts a pack glide by accident
 
 **Wrench**
 - UYA's quicker wrench combos, same damage
@@ -107,9 +109,10 @@ Interactive Entertainment or Insomniac Games.
 - A hyper-strike out of the packs' long jumps
 
 **Ready**
-- Ready: a half crouch you can move in
+- Ready: R1 no longer stops him to crouch
 - Ready + Wrench throws the wrench at once
 - Ready + Jump does the pack jumps
+- Pack long jumps chain one after another on landing, with either pack
 - Ready sprint, with its own speed and animation
 - Or: Crouch as vanilla, or as a pack jump button
 
@@ -120,13 +123,17 @@ Interactive Entertainment or Insomniac Games.
 
 **Camera**
 - Camera type: Vanilla, UYA, Modern or Passive
+- Modern camera: follows his running, settles back behind him, looks down in a glide
+- Smooth camera height, and smooth round walls and corners
+- The camera stays on while swimming, hanging on a ledge and swinging
+- The camera comes back as you left it after a vendor or a pause
 - Aim camera behind Ratchet
 - Aim view: Centred or Over the shoulder, with Swap side
 - Aim distance: UYA, Normal or Close
 - Controller camera speed and aim speed
 - Aim assist on a controller: the aim camera slows on the enemy under the crosshair and follows it a little
 - Mouse look and mouse aim speed
-- The Visibomb's view glides in from the camera
+- The Visibomb fires where the camera looks, and its view glides in from the camera
 
 **Crosshairs and reticles**
 - A crosshair in the aim camera
@@ -147,6 +154,7 @@ Interactive Entertainment or Insomniac Games.
 - Modified Devastator: missiles keep their target
 - Modified R.Y.N.O.: fires only at marked enemies you can see
 - Modified Bomb Glove: throws where you aim
+- Mine and Decoy Gloves throw where you aim too
 - Modified Suck Cannon: fired enemies fly where you aim and burst
 - The Swingshot doesn't stop Ratchet when fired
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Omni Controls: "Shoot" (r2_shoot.h).
-#include "rac1/r2_shoot.h"
+// Omni Controls: "Shoot" (shoot.h).
+#include "rac1/shoot.h"
 
 #include "rac1/data/memory.h"
 #include "rac1/game_access.h"
@@ -9,7 +9,7 @@
 #include "rac1/move/strafe.h"
 #include "rac1/tags.h"
 
-namespace omni_controls::rac1::r2_shoot {
+namespace omni_controls::rac1::shoot {
 
 namespace {
 using namespace game;
@@ -83,4 +83,4 @@ void after_pad_poll() {
     }
 }
 
-}  // namespace omni_controls::rac1::r2_shoot
+}  // namespace omni_controls::rac1::shoot

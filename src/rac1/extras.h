@@ -71,10 +71,6 @@ float planar_angle(float angle);
 // A line for the mod's log: which parts are on.
 std::string describe();
 
-// Whether the player holds Stance on the first pad right now (read from the raw report, before the mod
-// hides it from the game). For Stance's throws; Stance's movement asks stance_moves().
-bool stance_held();
-
 // Whether Stance's movement is on: Stance held, and not backpedalling in the strafe. The one test for every Stance
 // movement (sprint, crouch stance / forward lean, pack jump): backpedalling, he moves and jumps
 // as without Stance. The backpedal is the tag Backpedalling (game.cpp). Other files ask the tag StanceMoves,

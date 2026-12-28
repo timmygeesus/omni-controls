@@ -84,7 +84,7 @@ int control_mode();  // the hero's control mode (G1_MODE_*)
 // waiting on an item, crouching).
 bool on_foot_mode(int mode);
 // Whether the game's Fire button works what is in his hand now: on foot, on the Swingshot's line, on a rail, or
-// steering a shot he launched (where Fire sets it off). The one place Shoot asks (r2_shoot.cpp): there it is Fire.
+// steering a shot he launched (where Fire sets it off). The one place Shoot asks (shoot.cpp): there it is Fire.
 bool fire_works_his_item();
 
 // The pad's press history: the ring slot `back` polls ago (1 = the newest) and that slot's buttons.
