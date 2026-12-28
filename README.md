@@ -21,7 +21,7 @@ https://github.com/user-attachments/assets/3adaef56-940b-4836-a017-528d765cd5fc
 | Action | Controller | Keyboard and mouse |
 |---|---|---|
 | Strafe | L2 | right click |
-| Shoot | R2 | none |
+| Shoot | R2 | left click |
 | Ready | R1 | Left Shift |
 | Swap side | R3 | middle click |
 | Activate (ship, vendor, talk) | as vanilla | E |
