@@ -11,6 +11,9 @@ was always meant to play this way. I'm still tweaking it.
 Nearly every feature can be turned off or changed to your liking. Have a look through the in-game
 settings: there's a lot in there to make it your own.
 
+**I'm always working on it. If something doesn't feel right, feels unresponsive or is just plain wrong,
+please open an issue here on GitHub or message me directly.**
+
 **A quick look at the main features. There's a lot more to find: see [Every feature](#every-feature) below.**  
 *Filmed in version 1.2.646, so some features may have changed since.*
 
