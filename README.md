@@ -19,6 +19,10 @@ https://github.com/user-attachments/assets/3adaef56-940b-4836-a017-528d765cd5fc
 | Swap side | R3 | middle click |
 | Activate (ship, vendor, talk) | as vanilla | E |
 
+**Changing the keyboard and mouse keys:** edit `bindings.txt` in
+`%LOCALAPPDATA%\openrac\mod-data\omni-controls` (the mod makes it the first time you play). A saved change
+works at once.
+
 ## Settings
 
 Change them in the OpenRAC launcher, or in game in the Omni Controls tab.
