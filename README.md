@@ -78,6 +78,12 @@ In the OpenRAC launcher's Mods tab: **Add from a link** with this repository's a
 
 Open an issue. For bugs, turn on **Trace** first and press `]` when something looks wrong.
 
+## Disclaimer
+
+Omni Controls contains no game files: no models, textures, sounds or animations from Ratchet & Clank. You
+need your own copy of the game to play. This is a fan project, not affiliated with or endorsed by Sony
+Interactive Entertainment or Insomniac Games.
+
 ## Every feature
 
 **Movement**
