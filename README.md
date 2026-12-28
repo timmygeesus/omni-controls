@@ -4,7 +4,7 @@ An OpenRAC mod for Ratchet & Clank (PS2, PAL and NTSC-U) that makes the first ga
 the later ones. Almost every feature has its own setting. Made for a controller; keyboard and mouse
 work too.
 
-https://github.com/user-attachments/assets/ef77786c-757f-4a92-a375-d0a66a7eb90e
+https://github.com/user-attachments/assets/3adaef56-940b-4836-a017-528d765cd5fc
 
 ## Controls
 
