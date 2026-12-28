@@ -49,11 +49,6 @@ In the OpenRAC launcher's Mods tab: **Add from a link** with this repository's a
 
 Open an issue. For bugs, turn on **Trace** first and press `]` when something looks wrong.
 
-## How it was made
-
-Omni Controls is AI assisted. I don't think it meets the conditions of vibe coded: it has had my full
-attention, and I've tried my best to polish it carefully.
-
 ## Every feature
 
 **Movement**
