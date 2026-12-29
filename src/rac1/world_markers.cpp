@@ -28,6 +28,7 @@ int s_next_count = 0;
 Marker s_drawn[kMost] = {};  // the last tick's, drawn each frame
 int s_drawn_count = 0;
 
+float s_crosshair_size = 1.0f;     // setting crosshair_size (set_crosshair_size)
 float s_crosshair_opacity = 1.0f;  // setting crosshair_opacity (set_opacity)
 float s_reticle_opacity = 1.0f;    // setting reticle_opacity
 
@@ -225,8 +226,12 @@ float crosshair_opacity() {
     return s_crosshair_opacity;
 }
 
+void set_crosshair_size(float size) {
+    s_crosshair_size = size;
+}
+
 bool opacity_changed() {
-    return s_crosshair_opacity < 1.0f || s_reticle_opacity < 1.0f;
+    return s_crosshair_opacity < 1.0f || s_reticle_opacity < 1.0f || s_crosshair_size != 1.0f;
 }
 
 void queue_opacity() {
@@ -240,6 +245,12 @@ void queue_opacity() {
         const std::uint32_t seen = g1_with_opacity(colour, placed ? s_reticle_opacity : s_crosshair_opacity);
         if (seen != colour) {
             poke<std::uint32_t>(e + G1_RETICLE_COLOUR, seen);
+        }
+        // Crosshair size (1.2.716): every crosshair (an entry at the screen's middle, whoever queued it: the mod's,
+        // the wrench throw's, the game's first-person one), never a reticle placed in the level. Once a tick: the
+        // game makes its queue afresh each tick and this is its last reader.
+        if (!placed && s_crosshair_size != 1.0f) {
+            poke<float>(e + G1_RETICLE_SCALE, peek<float>(e + G1_RETICLE_SCALE) * s_crosshair_size);
         }
         return true;
     });

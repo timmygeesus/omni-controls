@@ -29,8 +29,8 @@ constexpr float kCatchSpeed = 1.5f;   // the catch, by default (the manifest's s
 constexpr wrench_throw::Animation kAnimation{G1_THROW_SEQ, "crouch throw 0x1A", "moving-throw"};
 
 // How he threw: standing still (the game's crouch throw plays it), or any other way, moving, in the air
-// (the pack jumps too, 1.2.352), cutting a swing short (on his upper body, throw_swing.cpp). `none`: it
-// didn't throw this tick.
+// (the pack jumps too, 1.2.352), cutting a swing short (on his upper body, throw_swing.cpp). `none`: it didn't throw
+// this tick.
 enum class Pose { none, standing, upper_body };
 
 // The settings (extras.cpp's load): on, its catch's speed (r1_throw_catch_speed), the trace.
@@ -55,7 +55,6 @@ bool rethrow(int st, float frame_time);
 
 // It threw this tick: how, for its animation.
 void thrown(bool rethrow, float frame_time);
-
 // Where it goes: straight ahead, where he faces (lock_cam).
 void aim();
 

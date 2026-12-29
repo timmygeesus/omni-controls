@@ -539,7 +539,7 @@ void pose_tick(gaddr moby, Layers layers, float hold_share, bool hold_tracks) {
     if (s_playing) {
         swing = sequence_of(cls, s_anim->seq);
         const float last = static_cast<float>(swing.count - 1);
-        end = last;  // the whole clip
+        end = last;
         // While it loops (its loop may end on its last key, as the grapple fire's 10-14 may), it never ends.
         const bool looping = !s_catching && s_anim->loop_first <= s_anim->loop_last && s_anim->loop_last <= swing.count - 1;
         if (swing.record == 0 || swing.count < 2 || (s_play.frame >= end && !looping)) {
@@ -767,6 +767,15 @@ void pose_tick(gaddr moby, Layers layers, float hold_share, bool hold_tracks) {
     }
 }
 
+// An upper-body clip starts at `key`: the one way every line begins (a throw, the grapple's fire).
+void start_clip(const wrench_throw::Animation* anim, float key) {
+    s_playing = true;
+    s_play = throw_pose::Play{key, 0};
+    s_anim = anim;
+    s_catching = false;
+    s_give_way = 1.0f;
+}
+
 // Each game tick.
 // The upper-body clip's starts and stops for this tick (the throw swing, the grapple's fire).
 //
@@ -781,11 +790,7 @@ void swing_starts_and_stops(gaddr cls, int state, int mode, bool thrown) {
     if (s_swing_on && thrown && !s_was_thrown && asked != nullptr && rd<std::int32_t>(game::hero_at(OMNI_HERO_ITEM_ID)) == G1_ITEM_WRENCH
         && state != G1_STATE_CROUCH_SWING && state != G1_STATE_LOOK && state != G1_STATE_LOOK_RELEASE_WAIT && swing_mode(mode)
         && find_parts(cls) && sequence_of(cls, asked->seq).count > kThrowCatch + 1) {
-        s_playing = true;
-        s_play = throw_pose::Play{kFirstKey, 0};
-        s_anim = asked;
-        s_catching = false;
-        s_give_way = 1.0f;
+        start_clip(asked, kFirstKey);
         const int clip_keys = sequence_of(cls, s_anim->seq).count;
         say("throw seen: swing starts (" + std::string(s_anim->label)
             + ", " + std::to_string(clip_keys) + " keys, played to key "
@@ -796,11 +801,7 @@ void swing_starts_and_stops(gaddr cls, int state, int mode, bool thrown) {
     const int ropes = grapple_quiet::ropes_started();
     if (s_grapple_on && ropes != s_ropes_seen && swing_mode(mode) && find_parts(cls)
         && sequence_of(cls, grapple_quiet::kFireAnimation.seq).count >= 2) {
-        s_playing = true;
-        s_play = throw_pose::Play{kFirstKey, 0};
-        s_anim = &grapple_quiet::kFireAnimation;
-        s_catching = false;
-        s_give_way = 1.0f;
+        start_clip(&grapple_quiet::kFireAnimation, kFirstKey);
         const int clip_keys = sequence_of(cls, s_anim->seq).count;
         say("grapple fired: upper body plays (" + std::string(s_anim->label) + ", " + std::to_string(clip_keys) + " keys)");
     }

@@ -36,6 +36,8 @@ struct Config {
     bool grapple_quiet = false;     // the grapple's fire state refused, the rope still starts (grapple_quiet.h)
     bool pack_no_wait = false;       // the Thruster-Pack's long jump has no wait (Responsive movement's part, 1.2.666)
     bool pack_landing_jump = false;  // landing with Ready held and Jump just pressed is the pack's jump (the same)
+    bool landing_flip = false;       // strafing, Jump on a landing tick flips again at once, as UYA (1.2.673)
+    bool flip_landing = false;       // a flip's landing moves along the strafe's heading, as the jumps' (1.2.673)
     bool stance_combo = false;         // Stance never crouches; Stance + Wrench throws, Stance + Jump pack jumps
     // The Stance + Wrench throw's catch plays this many times as fast (1 = its own; built in since 1.2.527)
     float catch_speed = stance_throw::kCatchSpeed;
@@ -78,6 +80,9 @@ std::string describe();
 // as without Stance. The backpedal is the tag Backpedalling (game.cpp). Other files ask the tag StanceMoves,
 // which this answers.
 bool stance_moves();
+
+// Whether a flip was chained on a landing since last asked (game.cpp gives it the strafe flip's drift and take-off).
+bool took_landing_flip();
 
 // Around Ratchet's animation advance (rac1.player.advance_animation): while the game's crouch
 // throw plays a standing Stance throw, its own throw sound is kept quiet (the wrench already went).

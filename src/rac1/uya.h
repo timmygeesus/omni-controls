@@ -44,6 +44,12 @@
  *     ground he took off from: with neither finding floor the drift is 0 that tick, so he comes
  *     down on the ledge instead of flipping off it. Going Commando has no such test. */
 #define UYA_FLIP_TAKEOFF 1
+/* Jump, then the crouch's button, is the pack's long jump while the jump is under this many frames old (rac1: 7). */
+#define UYA_JUMP_CROUCH_TICKS 3
+/* The jump out of a landing is taken while he has been off the ground under this many frames (rac1: 4 ticks). */
+#define UYA_LAND_JUMP_AIR_TICKS 8
+/* A flip begun while strafing with the stick over this gets the strafe flip's drift (UYA's state entry). */
+#define UYA_FLIP_DRIFT_STICK 0.3f
 #define UYA_FLIP_LEDGE_TICKS 14
 #define UYA_FLIP_LEDGE_HEIGHT 3.0f
 #define UYA_FLIP_LEDGE_NEAR 0.57f

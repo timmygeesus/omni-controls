@@ -69,6 +69,9 @@
 #define G1_RUN_JUMP_WINDOW 9             /* X remembered this many ticks while running */
 #define G1_IDLE_JUMP_WINDOW 7            /* ...while standing */
 #define G1_RUN_JUMP_AIR_TICKS 4          /* X still jumps this long after running off an edge */
+#define G1_JUMP_CROUCH_TICKS 7           /* Jump, then the crouch's button: the pack's long jump under this many ticks */
+#define G1_JUMP_CROUCH_POLLS 2           /* ...the button pressed within this many polls */
+#define G1_LAND_JUMP_AIR_TICKS 4         /* the jump out of a landing: off the ground under this many ticks */
 #define G1_FLIP_DRIFT 4.2f               /* the high jump's sideways drift goal (state 0xB) */
 #define G1_FLIP_DRIFT_STEP 8.0f          /* ...and how fast it gets there */
 #define G1_FLIP_DRIFT_LANDING_TICKS 12   /* near landing the drift goal drops to 0 */

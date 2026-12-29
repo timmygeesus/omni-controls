@@ -2,7 +2,7 @@
   "format": 2,
   "id": "omni-controls",
   "name": "Omni Controls",
-  "version": "1.2.670",
+  "version": "1.2.722",
   "author": "Omni Controls",
   "description": "Controls between vanilla Ratchet & Clank and the modern games: UYA's movement, jumps, wrench and camera, strafing, the Modern camera and aim camera, crosshairs, a second fire button, quick wrench throws, Ready (a half crouch you can move in, with its throw, pack jumps and sprint), and the modified Blaster, Devastator, R.Y.N.O., Bomb Glove and Suck Cannon. Each one can be set on its own.",
   "license": "GPL-3.0-or-later",
@@ -96,14 +96,12 @@
       "description": "He keeps his running speed into and out of jumps, without changing the challenge (the mod's own, not UYA's). Off: as vanilla."
     },
     {
-      "key": "long_jump_steer",
-      "name": "Pack long jump steering (degrees)",
-      "type": "int",
-      "default": 30,
-      "min": 0,
-      "max": 170,
+      "key": "pack_long_jump_steering",
+      "name": "Pack long jump steering",
+      "type": "bool",
+      "default": true,
       "section": "Omni Controls Settings",
-      "description": "Steer left and right in the Heli-Pack's and Thruster-Pack's long jumps, up to this many degrees to either side of the way he took off. Turning the camera while you push forward turns him with it, as far as you like. 0 off: he flies straight, as vanilla. Default: 30."
+      "description": "Steer the Heli-Pack's and Thruster-Pack's long jumps a little with the movement stick, to either side of the way he took off. Off: he flies straight, as vanilla."
     },
     {
       "key": "r1_button",
@@ -111,11 +109,11 @@
       "type": "choice",
       "default": "combo",
       "section": "Omni Controls Settings",
-      "description": "What Crouch does. Vanilla: the vanilla crouch, unchanged. Pack jump: no crouch; pressing Ready does the pack's long jump (running) or high jump (standing). Ready: holding Ready no longer stops him to crouch; Ready + Wrench throws the wrench ahead at once, Ready + Jump does the pack jumps, Ready while running sprints.",
+      "description": "What Crouch does. Classic crouch: the vanilla crouch. Pack jump: no crouch; pressing Ready does the pack's long jump (running) or high jump (standing). Ready: holding Ready no longer stops him to crouch; Ready + Wrench throws the wrench ahead at once, Ready + Jump does the pack jumps, Ready while running sprints.",
       "choices": [
         {
           "value": "crouch",
-          "name": "Vanilla"
+          "name": "Classic crouch"
         },
         {
           "value": "pack_jump",
@@ -170,6 +168,22 @@
       "default": false,
       "section": "Omni Controls Settings",
       "description": "UYA's strafe flips: Jump while strafing flips him the way the stick points. Needs Strafing."
+    },
+    {
+      "key": "strafe_wrench_throw",
+      "name": "Wrench throw on strafe",
+      "type": "bool",
+      "default": true,
+      "section": "Omni Controls Settings",
+      "description": "While strafing, Wrench throws the wrench at the crosshair without stopping. Off: Wrench while strafing is the vanilla swing. Needs Strafing."
+    },
+    {
+      "key": "wrench_free_movement",
+      "name": "Free movement with wrench",
+      "type": "bool",
+      "default": false,
+      "section": "Omni Controls Settings",
+      "description": "With the wrench in hand he doesn't strafe: he runs, crouches and swings any way you push, while the camera stays as it is. Guns, gloves and gadgets still face forward. For playing with Strafing always on."
     },
     {
       "key": "camera_mode",
@@ -413,11 +427,22 @@
       "multiplayer": "own",
       "name": "Crosshair opacity (%)",
       "type": "int",
-      "default": 75,
+      "default": 63,
       "min": 0,
       "max": 100,
       "section": "Omni Controls Settings",
-      "description": "How solid the crosshairs are: 100 full, 0 invisible. Default: 75."
+      "description": "How solid the crosshairs are: 100 full, 0 invisible. Default: 63."
+    },
+    {
+      "key": "crosshair_size",
+      "multiplayer": "own",
+      "name": "Crosshair size (%)",
+      "type": "int",
+      "default": 80,
+      "min": 25,
+      "max": 300,
+      "section": "Omni Controls Settings",
+      "description": "How big the crosshairs are, the wrench throw's too: 100 the vanilla size, 200 twice as big, 50 half. The target reticles keep their size. Default: 80."
     },
     {
       "key": "target_reticles",
@@ -452,21 +477,31 @@
       "key": "controller_lock_on_cone",
       "name": "Controller lock-on cone",
       "type": "int",
-      "default": 25,
+      "default": 20,
       "min": 0,
       "max": 100,
       "section": "Omni Controls Settings",
-      "description": "On a controller, how far from the crosshair the Blaster, Devastator, Suck Cannon and Walloper pick an enemy, in tenths of a degree (25 = 2.5 degrees). 0: only an enemy right under the crosshair. Needs the Aim camera. Default: 25."
+      "description": "On a controller, how far from the crosshair the Blaster, Devastator, Suck Cannon and Walloper pick an enemy, in tenths of a degree (20 = 2 degrees, the size of the crosshair at Crosshair size 80). 0: only an enemy right under the crosshair. Needs the Aim camera. Default: 20."
     },
     {
       "key": "mouse_lock_on_cone",
       "name": "Mouse lock-on cone",
       "type": "int",
-      "default": 25,
+      "default": 20,
       "min": 0,
       "max": 100,
       "section": "Omni Controls Settings",
-      "description": "With the keyboard and mouse, how far from the crosshair the Blaster, Devastator, Suck Cannon and Walloper pick an enemy, in tenths of a degree (25 = 2.5 degrees). 0: only an enemy right under the crosshair. Needs the Aim camera. Default: 25."
+      "description": "With the keyboard and mouse, how far from the crosshair the Blaster, Devastator, Suck Cannon and Walloper pick an enemy, in tenths of a degree (20 = 2 degrees, the size of the crosshair at Crosshair size 80). 0: only an enemy right under the crosshair. Needs the Aim camera. Default: 20."
+    },
+    {
+      "key": "enemy_lock_on_size",
+      "name": "Enemy lock-on size (%)",
+      "type": "int",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "section": "Omni Controls Settings",
+      "description": "How big every enemy's lock-on sphere is, the ball the lock-on cone has to touch: 100 its full size, 50 half, 0 only its middle. Smaller makes locking on take more careful aim. Show lock-on draws the spheres. Needs the Aim camera. Default: 50."
     },
     {
       "key": "target_objects",

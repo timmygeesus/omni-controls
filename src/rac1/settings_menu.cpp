@@ -21,6 +21,10 @@ constexpr int kCount = static_cast<int>(sizeof k_omni_settings / sizeof k_omni_s
 // A number's steps: the smallest of these that keeps its range within kMostSteps steps.
 constexpr int kNiceSteps[] = {1, 2, 5, 10, 20, 25, 50, 100};
 constexpr int kMostSteps = 20;
+// ...but never coarser than kFineStep while that keeps it within kMostFineSteps (owner, 1.2.717: Crosshair size, 25 to
+// 300, went in 20s: "it should be in chunks of 5").
+constexpr int kFineStep = 5;
+constexpr int kMostFineSteps = 60;
 
 enum Type { kBool = 0, kInt = 1, kChoice = 2 };
 
@@ -51,6 +55,9 @@ void make_steps(int i, int current) {
             step = nice;
             break;
         }
+    }
+    if (step > kFineStep && range <= kFineStep * kMostFineSteps) {
+        step = kFineStep;
     }
     std::vector<int> v = {s.min, s.max, s.def, current};
     for (int x = (s.min / step + 1) * step; x < s.max; x += step) {

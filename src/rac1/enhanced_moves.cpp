@@ -135,11 +135,6 @@ bool air_steer_state(int st) {
     }
 }
 bool s_air_steer_on = false;  // this movement steers as UYA does
-float s_long_way = 0.0f;      // a pack's long jump: the way he took off, turned with the player's camera (long_jump_steer)
-float s_long_view = 0.0f;     // ...the camera's way last tick
-omni_long_jump_stick s_long_stick{};  // ...where the stick asked him to be
-float s_long_rate = 0.0f;     // ...how fast he turns off it now, radians a second
-bool s_long_flies = false;    // ...he has left the ground (until then the game turns him to the stick)
 
 // ======== Jumps (Jump height; take-off, edge, ceiling: Responsive movement) ========
 
@@ -422,14 +417,11 @@ const Config& config() {
 
 bool movement_on() {
     return s_cfg.momentum || s_cfg.jumps || s_cfg.wrench || s_cfg.stick_push || s_cfg.air_steer || s_cfg.takeoff
-           || s_cfg.jump_ceiling || s_cfg.push_time || s_cfg.water_jump
-           || s_cfg.long_jump_steer > 0.0f;
+           || s_cfg.jump_ceiling || s_cfg.push_time || s_cfg.water_jump || s_cfg.long_jump_steer > 0.0f;
 }
 
 void reset() {
     s_jump_air_speed = 0.0f;
-    s_long_way = s_long_rate = 0.0f;
-    s_long_flies = false;
     s_push_pending = false;
     s_slam_pending = false;
     s_land_fixed = 0;
@@ -457,49 +449,81 @@ void connect(openrac::Mod& mod) {
 }
 
 namespace {
-// How far the stick may turn him in this move, radians either side; 0: not a pack's long jump, or not steered. One switch
-// for both packs (owner, 1.2.587), whatever Responsive movement is.
-float long_jump_limit(int st) {
-    return omni_long_jump_for(st) != nullptr ? s_cfg.long_jump_steer : 0.0f;
+// The packs' long jumps (move/wrench.h's table: the Heli-Pack's, the Thruster-Pack's) steered a little by the stick: up
+// to the limit (long_jump_steer, 30 degrees) to either side of the way he left the ground (1.2.576; back in 1.2.705 at
+// the owner's word: "you can only steer it slightly"). The game turns him toward the stick on the take-off ticks only,
+// then holds: the Heli-Pack's his velocity, the Thruster-Pack's his facing. So he and his velocity are turned together
+// before the game's own movement. The camera doesn't steer (owner, 1.2.705; it turned the take-off way 1.2.637-1.2.698):
+// the take-off way stays where it was. The stick is read against the camera, so with it held, turning the camera
+// moves where it asks, inside the limit.
+float s_long_kept = 1.0f;             // the share of the jump's speed the brake has left it
+float s_long_way = 0.0f;              // the way he took off
+omni_long_jump_stick s_long_stick{};  // where the stick asked him to be
+float s_long_rate = 0.0f;             // how fast he turns off it now, radians a second
+bool s_long_flies = false;            // he has left the ground (until then the game turns him to the stick)
+
+// The stick pulled back slows a pack's long jump (long_jump_brake; owner, 1.2.709: "not cancel the long jump, but slow
+// down ... past the maximum degree of steering. The closer [the stick] is to straight back, it should slow it down").
+// From `brake_within` of straight back (against the way he flies now) the brake grows evenly to its most with the stick
+// straight back, by how far the stick is pushed (move/air.h omni_long_jump_back). His speed over the ground falls by a share a second, never under kBrakeLeast of the jump's own,
+// so the jump carries on. His velocity and his ground speed both (the Heli-Pack's jump holds the first;
+// whichever the Thruster-Pack's is made from).
+constexpr float kBrakeMost = 5.0f;    // the slider at 100, the stick straight back: this share of his speed a second
+constexpr float kBrakeLeast = 0.2f;   // never slower than this share of the jump's own speed
+constexpr float kBrakePush = 0.2f;    // a push under this isn't one
+
+// `brake`: the share of the stick that is a pull back, times its push (long_jump_steer).
+void long_jump_brakes(float brake, float dt) {
+    if (s_cfg.long_jump_brake <= 0.0f || brake <= 0.0f) {
+        return;
+    }
+    // One share of the jump's speed kept, the same rule for both packs (1.2.714): it only falls, to kBrakeLeast. Each
+    // tick everything the game makes his speed from is scaled by the fall: his velocity (the Heli-Pack's jump holds
+    // it), his ground speed, and the long jump's own speed (hero +0x3F4: the Thruster-Pack's jump drives his ground
+    // speed back up to it at 44 a second squared, which undid 1.2.709's brake there).
+    const float kept = std::fmax(kBrakeLeast, s_long_kept * (1.0f - kBrakeMost * s_cfg.long_jump_brake * brake * dt));
+    const float keep = kept / s_long_kept;
+    s_long_kept = kept;
+    if (keep >= 1.0f) {
+        return;
+    }
+    const std::uint32_t speeds[] = {OMNI_HERO_VELOCITY, OMNI_HERO_VELOCITY + 4u, OMNI_HERO_GROUND_SPEED, OMNI_HERO_LONG_JUMP_SPEED};
+    for (const std::uint32_t at : speeds) {
+        poke<float>(hero_at(at), peek<float>(hero_at(at)) * keep);
+    }
 }
 
-// The packs' long jumps (move/wrench.h's table: the Heli-Pack's, the Thruster-Pack's) steered a little. The game turns him
-// toward the stick on the take-off ticks only, then holds: the Heli-Pack's his velocity, the Thruster-Pack's his
-// facing. So he and his velocity are turned together before the game's own movement, measured from the way he left
-// the ground. The player turning the camera turns that way with it (1.2.637, owner: pushing forward and turning the camera
-// turns him): the limit is the stick's alone, so he follows the camera as far as it is turned. The camera's own
-// following him doesn't count, or the stick held to a side would turn him on and on.
 void long_jump_steer(int st, bool first, const omni_tick& t) {
-    const float limit = long_jump_limit(st);
-    if (limit <= 0.0f || !normal_ground()) {
+    const float limit = s_cfg.long_jump_steer;
+    if (limit <= 0.0f || omni_long_jump_for(st) == nullptr || !normal_ground() || first
+        || peek<int32_t>(hero_at(OMNI_HERO_STATE_TIMER)) < peek<int32_t>(hero_at(OMNI_HERO_TAKEOFF_FRAME))) {
         s_long_flies = false;
         return;
     }
     const float facing = peek<float>(hero_at(OMNI_HERO_FACING));
-    if (first || peek<int32_t>(hero_at(OMNI_HERO_STATE_TIMER)) < peek<int32_t>(hero_at(OMNI_HERO_TAKEOFF_FRAME))) {
-        s_long_flies = false;
-        return;
-    }
     if (!s_long_flies) {
         s_long_flies = true;
         s_long_way = facing;
-        s_long_view = peek<float>(game::level_at(game::disc().camera_yaw));
         s_long_rate = 0.0f;
         s_long_stick = {};
+        s_long_kept = 1.0f;
     }
     if (peek<int32_t>(hero_at(OMNI_HERO_RAIL_LAND)) != 0) {
         return;  // landing: the game's own
     }
-    const float dt = t.ft;
     const float view = peek<float>(game::level_at(game::disc().camera_yaw));
-    s_long_way = omni_wrap_angle(s_long_way + steer::players_camera_turn(omni_wrap_angle(view - s_long_view)));
-    s_long_view = view;
     const float off = omni_wrap_angle(facing - s_long_way);
-    const float push = peek<float>(hero_at(OMNI_HERO_STICK));
-    const float asks = omni_long_jump_asks(&s_long_stick, omni_wrap_angle(view - s_long_way),
-                                           omni_wrap_angle(peek<float>(hero_at(OMNI_HERO_MOVE_YAW)) - view), push);
-    s_long_rate = omni_long_jump_turn(s_long_rate, off, asks, push, limit, dt);
-    const float turn = s_long_rate * dt;
+    const float stick_way = peek<float>(hero_at(OMNI_HERO_MOVE_YAW));
+    const float pushed = peek<float>(hero_at(OMNI_HERO_STICK));
+    // The stick is split once (1.2.715, owner: pulled back "it shouldn't veer off to the side as well ... it should
+    // just slow down ... a way which is really tidy to have this all coexist"): its share that is a pull back, against
+    // the way he flies now, brakes; the rest of its push steers.
+    const float back = pushed > kBrakePush ? omni_long_jump_back(omni_wrap_angle(stick_way - facing), s_cfg.long_jump_brake_within) : 0.0f;
+    long_jump_brakes(back * std::fmin(pushed, 1.0f), t.ft);
+    const float push = pushed * (1.0f - back);
+    const float asks = omni_long_jump_asks(&s_long_stick, omni_wrap_angle(view - s_long_way), omni_wrap_angle(stick_way - view), pushed);
+    s_long_rate = omni_long_jump_turn(s_long_rate, off, asks, push, limit, t.ft);
+    const float turn = omni_long_jump_stiffens(s_long_rate, off, limit, s_cfg.long_jump_stiff) * t.ft;
     if (turn == 0.0f) {
         return;
     }
@@ -887,9 +911,30 @@ void run_remember(const omni_run_view& v, const omni_tick& t) {
 
 omni_spring run_turn(const omni_run_view& v, const omni_tick& t) {
     // UYA's run turn; its share k is taken from the heading error before the turn.
-    const omni_spring uya_turn = omni_run_spring(&v, &s_flags, &t);
+    omni_spring uya_turn = omni_run_spring(&v, &s_flags, &t);
     s_k = omni_run_share(&v, &s_flags);
+    // Tighter turns (run_turn_tightness; owner, 1.2.712: "if I spin the stick faster, I want him to make tighter
+    // turns"): the spring pulls harder toward the stick's way and may turn faster, its damping kept. Walking, running
+    // and turning round; not while a weapon fires (its slower turn is a rule of its own).
+    if (!v.firing) {
+        uya_turn.accel *= s_cfg.turn_tight;
+        uya_turn.limit *= s_cfg.turn_tight;
+    }
     return uya_turn;
+}
+
+// His slowest walk (move_slowest_walk; owner, 1.2.708: "make the gradual transition smoother ... better reflects the
+// position of the stick", the stick's place where he starts moving kept). UYA's run speed is top speed x push, and no
+// speed under a push of G2_STICK_RELEASE: so he starts at a fifth of his top speed, a step. Here the speed at that push
+// is `walk_start` of the top and grows in a straight line to the top at a full push; this is the share of UYA's speed
+// that makes it so (1 with the slider at UYA's fifth). Only the speed: every rule that asks the stick reads it as ever.
+float walk_start_share(float stick) {
+    const float start = s_cfg.walk_start;
+    if (start >= G2_STICK_RELEASE || stick < G2_STICK_RELEASE) {
+        return 1.0f;
+    }
+    const float along = std::fmin(1.0f, (stick - G2_STICK_RELEASE) / (1.0f - G2_STICK_RELEASE));
+    return (start + (1.0f - start) * along) / stick;
 }
 
 omni_speed_step run_speed(omni_run_view v, bool strafing, float down, const omni_tick& t) {
@@ -909,7 +954,7 @@ omni_speed_step run_speed(omni_run_view v, bool strafing, float down, const omni
         share = 1.0f;
     }
     omni_speed_step step = omni_run_speed(&v, &s_flags, share, &t);
-    step.target = step.target * scale;
+    step.target = step.target * scale * walk_start_share(v.stick);
     step.up = step.up * scale;
     step.down = step.down * scale;
     return step;

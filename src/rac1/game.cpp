@@ -106,6 +106,15 @@ struct Options {
     modes::ModeRules modes = modes::k_strafe_held;
     bool strafe_toggle = false;  // Strafe is pressed on and off, not held (strafe_input.cpp)
     bool flips = true;
+    // Strafe flips' parts as UYA's (1.2.673), each needing Strafe flips:
+    bool flip_chain = false;      // Jump just before or on landing while strafing flips again at once
+    bool flip_landing = false;    // a flip's landing moves him along the strafe's heading, as the jumps'
+    bool flip_air = false;        // ...chained while he has been off the ground a little longer, as UYA (1.2.679)
+    bool crouch_flip_takeoff = false;  // Classic crouch: the crouch's flip leaves the ground on its first frame, as UYA (1.2.690)
+    bool jump_crouch_window = false;   // Classic crouch: Jump, then the crouch, is the pack's long jump only in UYA's time (1.2.690)
+    bool wrench_free = false;           // the wrench in hand isn't in the strafing mode (launcher, 1.2.693)
+    bool strafe_swing_forward = false;  // strafing, a wrench swing keeps facing the view (1.2.691)
+    bool flip_drift_any = false;  // a flip begun any way while strafing (the crouch's) drifts as the strafe flip
     // passive camera and aiming (lock_cam.cpp)
     bool mods_camera = false;      // UYA's passive camera
     bool aim_camera = true;     // "Aim camera" (1.2.375): aiming (crosshair, over the shoulder) while strafing
@@ -129,6 +138,7 @@ struct Options {
     bool devastator_crosshair_aim = false;  // ...the Devastator's (Modified Devastator)
     bool suck_crosshair_aim = false;        // ...the Suck Cannon's (Modified Suck Cannon)
     bool target_objects = false;       // Target crates and buttons (lock_cam's live_target)
+    float crosshair_size = 1.0f;       // "Crosshair size (%)", 1 = vanilla (world_markers::set_crosshair_size)
     float crosshair_opacity = 1.0f;    // "Crosshair opacity (%)", 0..1 (world_markers::set_opacity)
     float reticle_opacity = 1.0f;      // "Reticle opacity (%)", 0..1
     float faint_opacity = 1.0f;        // "Out-of-ammo crosshair (%)", 0..1 of the crosshair opacity (crosshair.cpp; 1 off)
@@ -505,7 +515,14 @@ bool playing() {
 bool strafe_held() { return hk.strafe_held; }
 
 // 2. What the way to play asks for now.
-bool wants_strafing_mode() { return modes::asked(opt.modes.movement, strafe_held()); }
+// The wrench in hand may be left out of the strafing mode (launcher, Free movement with wrench; owner, 1.2.693): he
+// runs, crouches and swings any way the stick points, as without the strafe, while the camera and aiming stay as
+// asked. Guns, gloves and gadgets keep facing the view. Asked here, so everything that follows the strafing mode
+// (his facing, the flips, the moves that face the view) follows it with no test of its own.
+bool wrench_moves_freely() {
+    return opt.wrench_free && peek<int32_t>(hero_at(OMNI_HERO_ITEM_ID)) == G1_ITEM_WRENCH;
+}
+bool wants_strafing_mode() { return modes::asked(opt.modes.movement, strafe_held()) && !wrench_moves_freely(); }
 bool wants_passive_camera() { return opt.mods_camera && modes::asked(opt.modes.camera, strafe_held()); }
 bool wants_aiming() { return modes::asked(opt.modes.aiming, strafe_held()); }
 // The mod's camera has work to do: its setting is on, or its view is still shown or easing back to the game's. So
@@ -767,6 +784,20 @@ bool camera_may_work() {
 bool strafing_mode_active() { return opt.strafe_on && wants_strafing_mode() && modes_can_work(); }
 bool passive_camera_active() { return wants_passive_camera() && camera_may_work(); }
 
+// The moves that keep facing the view while he strafes, where the game would turn him to the stick: one list
+// (1.2.691; the items' were an `if` in the turn hook). 0x20: a held item's attack, like the Walloper's punch; the
+// standing glove throw: the Bomb Glove's and other recoveries; the wrench's swings and slam (developer setting Strafe
+// swings face forward). Not the crouch or the wrench throw from it: tried in 1.2.692, turned down by the owner.
+bool strafe_faces_view(int st) {
+    switch (st) {
+        case 0x20:
+        case G1_STATE_STANDING_GLOVE_THROW: return true;
+        case G1_STATE_WRENCH_COMBO:
+        case G1_STATE_WRENCH_SLAM: return opt.strafe_swing_forward;
+        default: return false;
+    }
+}
+
 // This tick strafes (moves and turns as the strafe): not where the game moves him (above).
 bool strafing_this_tick() {
     return strafing_mode_active() && !strafe_lets_game_move();
@@ -952,14 +983,6 @@ void edit_short(openrac::gaddr at, std::int16_t value, bool always) {
 void add_press(int slot, std::uint32_t bits) { ring_press(slot, bits); }
 void hide_presses(std::uint32_t mask, int polls) { ring_hide(mask, polls); }
 int press_age(std::uint32_t mask) { return rac1::press_age(mask); }
-float players_camera_turn(float moved) {
-    if (hk.mods_cam_on) {
-        return hk.players_turn;
-    }
-    // The game's camera doesn't say what turned it: all of its turn, while the camera stick is pushed sideways.
-    constexpr float kPushed = 0.2f;
-    return std::fabs(peek<float>(pad_at(OMNI_PAD_ANALOG))) > kPushed ? moved : 0.0f;
-}
 void note(const std::string& what) { hk.decided += what; }
 }  // namespace steer
 
@@ -1029,11 +1052,44 @@ bool try_strafe_flip(int st, float stick, int cross_slot) {
     return true;
 }
 
+// A flip chained on a landing (extras.cpp landing_flip): the game takes the landing's Jump only while he has been off
+// the ground under 4 of its ticks (a bump, a slope, an edge under his feet); UYA under 8 frames. Between the two, with
+// the flip wanted, his transitions are shown the game's last allowed count (put back next tick).
+void flip_landing_air(int st) {
+    if (!opt.flip_air || peek<int32_t>(hero_at(OMNI_HERO_RAIL_LAND)) == 0
+        || !(enhanced_moves::landing_jump(st) || st == G1_STATE_HIGH_JUMP) || !tags::has(tags::Tag::FlipOnLanding)) {
+        return;
+    }
+    const int air = peek<int16_t>(hero_at(OMNI_HERO_AIR_FRAMES));
+    const int games = omni_g1_ticks(G1_LAND_JUMP_AIR_TICKS, &hk.tick);
+    if (air >= games && air < omni_g2_ticks(UYA_LAND_JUMP_AIR_TICKS, &hk.tick)) {
+        steer::edit_short(hero_at(OMNI_HERO_AIR_FRAMES), static_cast<std::int16_t>(games - 1), true);
+        steer::note(" flip-landing-air");
+    }
+}
+
+// Jump, then the crouch's button: the pack's long jump. The game takes it while the jump is under 7 of its ticks old,
+// UYA under 3 frames (U func_L01_00503B68.c:1873; both want the button within 2 polls and 0.9 u/s forward). Past
+// UYA's time the button's fresh press is hidden from this tick's transitions, so the jump stays a jump.
+void jump_crouch_window() {
+    if (!opt.jump_crouch_window || peek<int32_t>(hero_at(OMNI_HERO_CONTROL_MODE)) != G1_MODE_JUMP) {
+        return;
+    }
+    const int timer = peek<int32_t>(hero_at(OMNI_HERO_STATE_TIMER));
+    if (timer >= omni_g2_ticks(UYA_JUMP_CROUCH_TICKS, &hk.tick) && timer < omni_g1_ticks(G1_JUMP_CROUCH_TICKS, &hk.tick)
+        && omni_press_within(press_age(G1_BUTTONS_CROUCH), G1_JUMP_CROUCH_POLLS)) {
+        steer::hide_presses(G1_BUTTONS_CROUCH, G1_JUMP_CROUCH_POLLS);
+        steer::note(" jump-crouch-late");
+    }
+}
+
 // Run after the hero update, before the game's transitions. `square_taken`: the wrench takes a
 // Square this tick (it wins over a flip).
 void guide_transitions(int st, bool square_taken) {
     hk.edited_state = st;
     enhanced_moves::edge_jump(st, hk.tick);  // UYA's time to jump after running off an edge
+    flip_landing_air(st);                    // ...and to chain a flip on a landing
+    jump_crouch_window();                    // ...and for the crouch's button after Jump
     enhanced_moves::crouch_waits(st, hk.tick);  // UYA's crouch: its waits as long on every disc
 
     const float stick = peek<float>(hero_at(OMNI_HERO_STICK));
@@ -1606,18 +1662,29 @@ void forget_tick() {
 // second tick (the first game waits five). Each tick of the flip, preset the drift so the game's
 // easing arrives at UYA's value (none over a ledge) and drop the push along the take-off yaw.
 void flip_tick(int st, bool new_state) {
+    const bool chained = extras::took_landing_flip();  // (asked every tick, so it never waits for a later flip)
     if (hk.flip_steered) {
         hk.flip_steered = false;
         hk.flipping = new_state && st == G1_STATE_HIGH_JUMP;
+    } else if (st != G1_STATE_HIGH_JUMP) {
+        hk.flipping = false;
+    } else if (new_state) {
+        // A flip the mod didn't set up through the crouch: the one chained on landing (extras.cpp), or, as UYA, any
+        // flip begun while strafing with the stick over UYA's 0.3 (the vanilla crouch's flip).
+        hk.flipping = chained || (opt.flip_drift_any && hk.strafing && peek<float>(hero_at(OMNI_HERO_STICK)) > UYA_FLIP_DRIFT_STICK);
+    }
+    if (new_state && st == G1_STATE_HIGH_JUMP) {
         if (hk.flipping) {
             poke<float>(hero_at(OMNI_HERO_DRIFT_SPEED), omni_flip_drift_start(&hk.tick));
+        }
+        // The take-off: UYA's is on the state's first frame for every one of these (its state entry, 0xB); the game
+        // waits five unless it came out of a jump.
+        if (hk.flipping || opt.crouch_flip_takeoff) {
             const gaddr takeoff = hero_at(OMNI_HERO_TAKEOFF_FRAME);
             if (peek<int32_t>(takeoff) > UYA_FLIP_TAKEOFF) {
                 poke<int32_t>(takeoff, UYA_FLIP_TAKEOFF);
             }
         }
-    } else if (st != G1_STATE_HIGH_JUMP) {
-        hk.flipping = false;
     }
 
     hk.flip_ledge = false;
@@ -2081,6 +2148,20 @@ void on_turn(Original original, int32_t mode, float accel, float damp, float lim
     damp = turn.damp;
     limit = turn.limit;
 
+    // Strafing through a move that faces the view (strafe_faces_view): the game locks a heading to the stick and
+    // lunges, swings or throws along it, so pulling back turned him round. Its heading and his turn are the camera's;
+    // a wrench move keeps UYA's lock-on spring for the turn.
+    if (hk.strafing && strafe_faces_view(st)) {
+        const float cam = camera_yaw();
+        const bool wrench = enhanced_moves::wrench_turn(st, turn, hk.tick);
+        if (wrench || peek<int32_t>(hero_at(OMNI_HERO_HEADING_LOCKED)) != 0) {
+            poke<float>(hero_at(OMNI_HERO_ATTACK_YAW), cam);
+        }
+        turn_toward(original, cam, mode, wrench ? turn.accel : accel, wrench ? turn.damp : damp, wrench ? turn.limit : limit);
+        hk.decided += " strafe-face";
+        return;
+    }
+
     // Swinging, slamming or throwing: UYA's lock-on spring (enhanced_moves.h, Wrench).
     if (enhanced_moves::wrench_turn(st, turn, hk.tick)) {
         original(mode, turn.accel, turn.damp, turn.limit);
@@ -2113,19 +2194,6 @@ void on_turn(Original original, int32_t mode, float accel, float damp, float lim
         // UYA's run turn (enhanced_moves.h, Running).
         const omni_spring uya_turn = enhanced_moves::run_turn(read_run_view(), hk.tick);
         original(mode, uya_turn.accel, uya_turn.damp, uya_turn.limit);
-        return;
-    }
-
-    // Strafing through an item's short states (0x20 the held item's attack, like the Walloper's
-    // punch; 0x23 the Bomb Glove's throw and other recoveries): the game locks a heading to the
-    // stick and lunges or throws along it, so pulling back turned him round. Use the camera's.
-    if (hk.strafing && (st == 0x20 || st == G1_STATE_STANDING_GLOVE_THROW)) {
-        const float cam = camera_yaw();
-        if (peek<int32_t>(hero_at(OMNI_HERO_HEADING_LOCKED)) != 0) {
-            poke<float>(hero_at(OMNI_HERO_ATTACK_YAW), cam);
-        }
-        turn_toward(original, camera_yaw(), mode, accel, damp, limit);
-        hk.decided += " strafe-face";
         return;
     }
 
@@ -2577,6 +2645,8 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
     // (No "Style" since 1.2.530, owner: play_style, 1.2.528-1.2.529, picked the developer settings' values.)
     // "Responsive movement" (uya_movement; "UYA movement" until 1.2.533)
     const bool uya_movement = mod.setting<bool>("uya_movement");
+    moves_cfg.turn_tight = 1.0f + static_cast<float>(std::clamp(mod.setting<int>("run_turn_tightness"), 0, 150)) * 0.01f;  // 1.2.712
+    moves_cfg.walk_start = static_cast<float>(std::clamp(mod.setting<int>("move_slowest_walk"), 0, 20)) * 0.01f;  // 1.2.708
     moves_cfg.running = uya_movement && mod.setting<bool>("responsive_running");        // was "ground": UYA running (enhanced_moves.h)
     // Under the same switch since 1.2.666 (owner): the packs' changes, Modern stick response, Responsive weapons.
     // Each part has its own developer switch (owner, 1.2.667: the launcher's switches are the player's groups; the
@@ -2601,13 +2671,14 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
     moves_cfg.water_jump = uya_movement && mod.setting<bool>("uya_water_jump");  // 1.2.573
     opt.water_jump_fish = moves_cfg.water_jump && mod.setting<bool>("water_jump_fish");  // 1.2.636
     opt.thruster_flames = uya_movement && mod.setting<bool>("thruster_double_jump_flame");  // 1.2.665
-    // "Pack long jump steering" (a switch until 1.2.598, both packs' since 1.2.587, owner; the Heli-Pack's alone 1.2.582-
-    // 1.2.586), a player setting by itself, and "Long jump steering (degrees)" (long_jump_steer, owner 1.2.576), 0-170
-    // each side, 0 off: the mod's own, not UYA's.
-    // One player setting since 1.2.599 (owner: a switch beside a slider that is off at 0 is no use; the switch was
-    // heli_long_jump_steer).
-    const int steer_degrees = mod.setting<int>("long_jump_steer");
-    moves_cfg.long_jump_steer = static_cast<float>(std::clamp(steer_degrees, 0, 170)) * 0.017453293f;
+
+    // Pack long jump steering (1.2.700; a player slider of degrees 1.2.576-1.2.698): the mod's own, not UYA's.
+    moves_cfg.long_jump_steer = mod.setting<bool>("pack_long_jump_steering")
+                                    ? static_cast<float>(std::clamp(mod.setting<int>("long_jump_steer"), 0, 90)) * 0.017453293f
+                                    : 0.0f;
+    moves_cfg.long_jump_stiff = static_cast<float>(std::clamp(mod.setting<int>("long_jump_stiffness"), 0, 100)) * 0.01f;  // 1.2.710
+    moves_cfg.long_jump_brake_within = static_cast<float>(std::clamp(mod.setting<int>("long_jump_brake_within"), 5, 150)) * 0.017453293f;  // 1.2.711
+    moves_cfg.long_jump_brake = static_cast<float>(std::clamp(mod.setting<int>("long_jump_brake"), 0, 100)) * 0.01f;  // 1.2.709
 
     // "Jump momentum" (keep_momentum; "Momentum kept in jumps" until 1.2.527) - the mod's own idea, not UYA's
     moves_cfg.momentum = mod.setting<bool>("keep_momentum");
@@ -2655,6 +2726,21 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
 
     // "Strafe flips" (flips; "UYA flips" until 1.2.533)
     opt.flips = mod.setting<bool>("flips");
+    // Its parts as UYA's (developer switches, 1.2.673): with Strafe flips off nothing of them runs.
+    opt.wrench_free = mod.setting<bool>("wrench_free_movement");
+    opt.strafe_swing_forward = mod.setting<bool>("strafe_swing_forward");
+    opt.flip_chain = opt.flips && mod.setting<bool>("flip_on_landing");
+    opt.flip_landing = opt.flips && mod.setting<bool>("flip_landing_heading");
+    // The Classic crouch is UYA's crouch (1.2.690): its flip drifts as the strafe flip while strafing whether or not
+    // Strafe flips is on, takes off at once, and Jump-then-crouch keeps UYA's time.
+    const std::string stance = mod.setting<std::string>("r1_button");  // the Crouch choice, read once
+    const bool classic_crouch = uya_movement && stance == "crouch";
+    opt.flip_drift_any = (opt.flips || classic_crouch) && mod.setting<bool>("crouch_flip_drift");
+    opt.crouch_flip_takeoff = classic_crouch && mod.setting<bool>("crouch_flip_takeoff");
+    opt.jump_crouch_window = classic_crouch && mod.setting<bool>("jump_crouch_window");
+    opt.flip_air = opt.flip_chain && mod.setting<bool>("flip_landing_air");
+    extra_cfg.landing_flip = opt.flip_chain;    // extras.cpp landing_flip
+    extra_cfg.flip_landing = opt.flip_landing;  // extras.cpp strafe_landing
     // "Crosshairs" (lock_camera) - needs the passive camera (the needs table below)
     opt.lock_camera = mod.setting<bool>("lock_camera");
     // "Crosshair grow and shrink" (crosshair_grow) - a picture only
@@ -2695,6 +2781,7 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
     opt.target_objects = mod.setting<bool>("target_objects");
     // "Crosshair opacity (%)" and "Reticle opacity (%)" (owner 1.2.519), 0-100: world_markers::queue_opacity.
     opt.crosshair_opacity = share_of_100(mod.setting<int>("crosshair_opacity"));
+    opt.crosshair_size = static_cast<float>(std::clamp(mod.setting<int>("crosshair_size"), 25, 300)) * 0.01f;  // 1.2.716
     opt.reticle_opacity = share_of_100(mod.setting<int>("reticle_opacity"));
     // "Fallback crosshair" (fallback_crosshair, owner 1.2.548): the weapons the game gives no crosshair whose line says
     // so (G1_CROSSHAIR_FALLBACK, data/weapons.h) show the chosen weapon's, or none (off). A picture only. (On/off until
@@ -2866,10 +2953,10 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
     opt.camera = camera_mode == "original" ? OMNI_CAMERA_RAC1 : OMNI_CAMERA_UYA;
 
     // "Strafe wrench throw" (quick_throw)
-    extra_cfg.quick_throw = mod.setting<bool>("quick_throw");
+    // (the launcher's Wrench throw on strafe, and the developer's own switch)
+    extra_cfg.quick_throw = mod.setting<bool>("strafe_wrench_throw") && mod.setting<bool>("quick_throw");
 
     // "Crouch" (r1_button; "Stance" until 1.2.538): crouch [Original] / pack_jump [Pack jump] / combo [Ready]
-    const std::string stance = mod.setting<std::string>("r1_button");
     extra_cfg.stance_pack_jump = stance == "pack_jump";  // was "no_crouch"
     extra_cfg.stance_combo = stance == "combo";       // was "r1_combo"
 
@@ -3164,6 +3251,10 @@ void provide_tags() {
     tags::provide(Tag::Aiming, in_aiming);
     tags::provide(Tag::Strafing, [] { return hk.strafing; });
     tags::provide(Tag::Backpedalling, [] { return hk.backpedal; });
+    // UYA's flip test, for a Jump the game takes on a landing tick (extras.cpp): strafing, the stick pushed, not forward.
+    tags::provide(Tag::FlipOnLanding, [] {
+        return opt.flip_chain && hk.strafing && omni_flip_wanted(peek<float>(hero_at(OMNI_HERO_STICK)), hk.sector) != 0;
+    });
     tags::provide(Tag::Sprinting, [] { return sprinting(state()); });
     // The sprint's body movement: whenever he runs with Stance held, sped up or not, but not strafing (on the
     // side-step it rocks him from side to side).
@@ -3565,7 +3656,11 @@ void configure(openrac::Mod& mod) {
             mod.warn("Recorder link: off, " + why + ".");
         }
     }
-    opt.stick_response = stick_response::load(mod, opt.stick_response, opt.trace);
+    stick_response::Shape stick_shape;
+    stick_shape.dead_zone = static_cast<float>(std::clamp(mod.setting<int>("move_stick_dead_zone"), 0, 40)) * 0.01f;
+    stick_shape.full_at = static_cast<float>(std::clamp(mod.setting<int>("move_stick_full_at"), 60, 100)) * 0.01f;
+    stick_shape.curve = 1.0f + static_cast<float>(std::clamp(mod.setting<int>("move_stick_curve"), 0, 100)) * 0.01f;
+    opt.stick_response = stick_response::load(mod, opt.stick_response, opt.trace, stick_shape);
     if (first && opt.key_bindings) {
         std::string why;
         opt.key_bindings = key_bindings::load(mod, opt.buttons, opt.trace, why);
@@ -3602,10 +3697,12 @@ void configure(openrac::Mod& mod) {
     lock_cam::set_crosshair_targeting(G1_ITEM_DEVASTATOR, opt.devastator_crosshair_aim);
     lock_cam::set_crosshair_targeting(G1_ITEM_SUCK_CANNON, opt.suck_crosshair_aim);
     lock_cam::set_cones(opt.mouse_cone, opt.pad_cone);
+    lock_cam::set_enemy_lock_on_size(share_of_100(mod.setting<int>("enemy_lock_on_size")));  // 1.2.720
     aim_assist::set(opt.assist_slowdown, opt.assist_pull, opt.trace);
     glide_hold::set(opt.glide_hold, opt.glide_mash_gap);
     lock_cam::set_target_objects(opt.target_objects);
     world_markers::set_opacity(opt.crosshair_opacity, opt.reticle_opacity);
+    world_markers::set_crosshair_size(opt.crosshair_size);
     world_markers::set_hidden(opt.reticles != lock_cam::Reticles::Shown);
     lock_cam::set_facing_aim(opt.suck_facing);
     lock_cam::set_laser_marker(opt.suck_laser_marker);
@@ -3641,7 +3738,7 @@ void configure(openrac::Mod& mod) {
                    || opt.shot_ball || opt.suck_cone || opt.lock_cone || opt.arc_line || opt.recorder_log
                    || (opt.lock_camera && opt.crosshair_enemy_colour)  // the green marker rule
                    || opt.ryno_marks || opt.markers_on_enemies || opt.keeps_target
-                   || opt.crosshair_opacity < 1.0f || opt.reticle_opacity < 1.0f;  // world_markers::queue_opacity
+                   || opt.crosshair_opacity < 1.0f || opt.reticle_opacity < 1.0f || opt.crosshair_size != 1.0f;  // world_markers::queue_opacity
     if (first) {
         take_level_hook(mod);
     }

@@ -15,9 +15,20 @@ namespace omni_controls::rac1::stick_response {
 
 namespace {
 
-// The push under which Ratchet stays still: 15% of the stick's travel (a common modern dead zone;
-// Rift Apart's isn't measured, but it walks him at 38%).
-constexpr float kDeadZone = 0.15f;
+// Its shape (1.2.706, owner: "a generic modern dead zone for third-person movement ... your own good guesses"; a 15%
+// dead zone and a straight line until then). THE rule for what a push of the stick asks of him.
+Shape s_shape;
+
+// The push the game is given for the push the player made (both 0..1): nothing inside the dead zone, full from the
+// outer edge on, between them a curve that is gentler near the dead zone (finer control of slow walking).
+float shaped(float length) {
+    const float inner = s_shape.dead_zone, outer = std::fmax(s_shape.full_at, inner + 0.05f);
+    if (length <= inner) {
+        return 0.0f;
+    }
+    const float share = std::fmin(1.0f, (length - inner) / (outer - inner));
+    return std::pow(share, s_shape.curve);
+}
 
 openrac::Mod* s_mod = nullptr;
 bool s_on = false;  // the setting (its pad callback taken whatever it is, connect.h)
@@ -33,7 +44,7 @@ void on_report(int port, std::uint8_t* report, int size) {
     }
     float sx = 0.0f, sy = 0.0f;
     const float length = stick_shape::player_push(report[4], report[5], sx, sy);
-    const float push = length <= kDeadZone ? 0.0f : std::fmin(1.0f, (length - kDeadZone) / (1.0f - kDeadZone));
+    const float push = shaped(length);
     // The way as a unit length, so the game reads the push itself at any angle (1.2.537: on the square,
     // a diagonal read 1.41 times a straight push).
     const float way = std::sqrt(sx * sx + sy * sy);
@@ -58,8 +69,9 @@ bool shaping() {
     return s_on && game::on_controller();
 }
 
-bool load(openrac::Mod& mod, bool on, bool trace) {
+bool load(openrac::Mod& mod, bool on, bool trace, const Shape& shape) {
     s_on = false;
+    s_shape = shape;
     if (!mod.has_button_label()) {
         if (on) {
             mod.warn("Movement stick: modern response: off, this OpenRAC can't say whether a controller is in use.");

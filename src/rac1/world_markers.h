@@ -59,9 +59,11 @@ void after_level_tick();
 // The crosshairs' and reticles' opacity (settings crosshair_opacity, reticle_opacity; data/weapons.h's rule), each
 // 0..1 (1: as the game draws them). Set at load.
 void set_opacity(float crosshair, float reticle);
+// The crosshairs' size (setting crosshair_size): 1 as the game draws them, 2 twice as big. Never the reticles'.
+void set_crosshair_size(float size);
 // The crosshairs' opacity, 0..1 (the faint crosshair takes its share of it: crosshair.cpp).
 float crosshair_opacity();
-// Whether either is below 1 (queue_opacity has something to do).
+// Whether either is below 1 or the crosshairs' size isn't 1 (queue_opacity has something to do).
 bool opacity_changed();
 // Every entry left in the game's reticle queue made at most that solid, a crosshair (no point) or a reticle (at a
 // point). Last of the queue's readers, after after_level_tick. The markers drawn here get the reticle opacity as they

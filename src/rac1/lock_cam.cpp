@@ -122,6 +122,12 @@ void set_facing_aim(bool on) {
 float s_mouse_cone = 0.0f;  // settings mouse_lock_on_cone / controller_lock_on_cone, degrees (lock_cam.h)
 float s_pad_cone = 0.0f;
 
+float s_enemy_size = 1.0f;  // setting enemy_lock_on_size (set_enemy_lock_on_size)
+
+void set_enemy_lock_on_size(float share) {
+    s_enemy_size = share;
+}
+
 void set_cones(float mouse_degrees, float pad_degrees) {
     s_mouse_cone = mouse_degrees;
     s_pad_cone = pad_degrees;
@@ -403,6 +409,15 @@ bool moby_sphere(openrac::gaddr o, float centre[3], float& radius) {
     return false;
 }
 
+// An enemy's lock-on sphere: what the lock-on cone counts of it, and what Show lock-on draws. Its bounding sphere's size
+// times the player's Enemy lock-on size (1.2.720; every enemy alike). THE size for locking on: the weapons' hit areas
+// and the facing pick outside the aim camera ask moby_sphere, the body itself.
+bool lock_on_sphere(openrac::gaddr o, float centre[3], float& radius) {
+    const bool read = moby_sphere(o, centre, radius);
+    radius *= s_enemy_size;
+    return read;
+}
+
 int aim_targets_in_sphere(const float centre[3], float radius, openrac::gaddr* out, int max) {
     int n = 0;
     if (max <= 0) {
@@ -520,7 +535,7 @@ int enemy_spheres(debug_view::Sphere* out, int max) {
         drawn[n] = o;
         ++n;
         float centre[3];
-        const bool read = moby_sphere(o, centre, s.radius);
+        const bool read = lock_on_sphere(o, centre, s.radius);
         for (int k = 0; k < 3; ++k) {
             s.centre[k] = p[k];
         }
@@ -1045,7 +1060,7 @@ int cone_enemies(int item_id, openrac::gaddr* out, int max, float* off) {
         const float gap = std::acos(std::fmax(-1.0f, std::fmin(1.0f, ahead / dist)));
         float c[3];
         float r = 0.0f;
-        moby_sphere(o, c, r);
+        lock_on_sphere(o, c, r);
         const float body = std::atan2(std::fmin(r, dist), dist);
         if (ahead <= 0.0f || gap - body > cone) {
             return true;

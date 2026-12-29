@@ -37,6 +37,7 @@ enum class Tag {
     // Movement, tick by tick
     Strafing,       // this tick moves and turns as the strafe (not where the game moves him) (game.cpp)
     Backpedalling,  // strafing with the stick in his back half (game.cpp)
+    FlipOnLanding,  // a Jump taken on a landing tick now is a strafe flip: strafing, stick pushed, not forward (game.cpp)
     Sprinting,      // the Stance sprint's speed is on (game.cpp sprinting)
     SprintMoves,    // Ready shows the Sprint animation: running with Ready held, not strafing (game.cpp)
     StanceMoves,        // the Stance action moves him: held, not backpedalling (extras.cpp stance_moves)

@@ -19,8 +19,7 @@
 //                                        (decisions: move/wrench.h)
 //   Stick         Responsive movement     how far a push counts
 //                 Modern stick response  gentle pushes walk him (its own file: stick_response.h)
-//   Air           Responsive movement     his air speed from a jump's start (move/air.h), steering with the stick let go;
-//                                        the packs' long jumps steered a little (1.2.576, the mod's own; move/air.h)
+//   Air           Responsive movement     his air speed from a jump's start (move/air.h), steering with the stick let go
 //   Jumps         Jump height: UYA        the heights, and the double jump's push (numbers: uya.h; "Responsive jumps"
 //                                        until 1.2.549, with the take-off, edge and ceiling parts)
 //   Momentum      Jump momentum          speed kept into the double jump, out of a landing and through a hop on the
@@ -57,9 +56,13 @@ struct Config {
     bool edge_jump = false;   // ...its part: UYA's time to jump after running off an edge (uya_edge_jump)
     bool jump_ceiling = false;  // ...its part: the double jump's push cut sooner under a ceiling (uya_double_jump_ceiling)
     bool water_jump = false;  // ...its part: UYA's jump out of the water, with its double jump and glide (uya_water_jump)
-    float long_jump_steer = 0.0f;  // the packs' long jumps steered this far to either side of the way he took off,
-                                   // radians; 0 not at all. Not part of Responsive movement: a player setting by
-                                   // itself (long_jump_steer, degrees; 0 off)
+    float long_jump_steer = 0.0f;  // the packs' long jumps steered by the stick this far to either side of the way he took
+                                   // off, radians; 0 not at all (pack_long_jump_steering, long_jump_steer)
+    float long_jump_stiff = 0.0f;  // ...the steering stiffens toward its limit, 0..1 (long_jump_stiffness)
+    float long_jump_brake_within = 0.7853982f;  // ...with the stick this near straight back, radians (long_jump_brake_within)
+    float long_jump_brake = 0.0f;  // ...the stick pulled back slows the jump, 0..1 of the most (long_jump_brake)
+    float turn_tight = 1.0f;  // his run's turn spring pulls this many times harder, its top turn as much faster (run_turn_tightness)
+    float walk_start = 0.2f;  // his slowest walk, a share of his top speed (move_slowest_walk; 0.2 UYA's own)
     bool push_time = false;   // the double jump's push lasts as long on every disc: UYA's 0.13 s (vanilla PAL at 50 Hz
                               // pushes 0.2 s, NTSC 0.13 s)
     bool crouch_entry = false;  // UYA's crouch: the speed he carries into it capped at UYA's 7 u/s

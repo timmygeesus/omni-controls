@@ -109,6 +109,9 @@ openrac::gaddr crosshair_enemy_now(float point[3]);
 // alone. Any other weapon's is its line's (the R.Y.N.O. 30). A weapon with a cone has its red crosshair and its
 // crosshair targeting on the cone's first enemy (crosshair_enemy).
 void set_cones(float mouse_degrees, float pad_degrees);
+// "Enemy lock-on size (%)" (enemy_lock_on_size, 1.2.720): the share of each enemy's lock-on sphere the cone counts,
+// 0..1 (1: its whole bounding sphere, as before).
+void set_enemy_lock_on_size(float share);
 // "Suck Cannon aims like the Blaster" (suck_cannon_facing_aim, owner 1.2.481): outside strafing a weapon whose line
 // says G1_OUTSIDE_FACING (the Suck Cannon) gets the Blaster's pick as a rule: its green marker on the nearest enemy
 // within 9 degrees of its heading and its reach, in sight, and it homes on it (crosshair_target_enemy).

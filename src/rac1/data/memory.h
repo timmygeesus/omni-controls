@@ -76,6 +76,7 @@ enum {
                                          jump out of deep water, the packs' high jumps) */
     OMNI_HERO_PAST_APEX = 0x41E,
     OMNI_HERO_TAKEOFF_FRAME = 0x420,
+    OMNI_HERO_LONG_JUMP_SPEED = 0x3F4, /* the speed the Thruster-Pack's long jump (state 0x10) drives him to */
     OMNI_HERO_AIR_STICK_SPEED = 0x424,
     OMNI_HERO_JUMP_HEIGHT = 0x430,    /* the height now */
     OMNI_HERO_APEX_FRAME = 0x440,

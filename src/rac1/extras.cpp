@@ -183,6 +183,21 @@ int pack_jump() {
     return NO_PACK;
 }
 
+// The crouch buttons taken out of the held buttons for this tick (put back by unhide).
+void hide_crouch() {
+    const std::uint32_t held = peek<std::uint32_t>(pad_at(OMNI_PAD_HELD));
+    const std::uint32_t bits = held & s_real;
+    if (bits != 0) {
+        poke<std::uint32_t>(pad_at(OMNI_PAD_HELD), held & ~bits);
+        s_hidden = bits;
+    }
+}
+
+// Whether the button held now makes Jump on the ground the pack's jump: Ready held (Crouch: Ready).
+bool pack_jump_held() {
+    return s_cfg.stance_combo && stance_moves();
+}
+
 // ---- Putting back what was changed ----
 
 // Gives Ratchet his real state back after a throw showed the game another (wrench_throw.h).
@@ -287,7 +302,10 @@ bool wrench_ready(int mode, int st) {
 // Whether he is on a jump's landing ticks while strafing (the movement block asked for), on normal
 // ground and on foot.
 bool strafe_landing() {
-    return block_asked(s_cfg.modes.movement) && enhanced_moves::landing_jump(peek<int32_t>(hero_at(OMNI_HERO_STATE)))
+    const int st = peek<int32_t>(hero_at(OMNI_HERO_STATE));
+    // (The flip too, with flip_landing: UYA lands it along the strafe's heading as its jumps.)
+    return block_asked(s_cfg.modes.movement)
+           && (enhanced_moves::landing_jump(st) || (s_cfg.flip_landing && st == G1_STATE_HIGH_JUMP))
            && peek<int32_t>(hero_at(OMNI_HERO_RAIL_LAND)) != 0 && peek<std::uint32_t>(hero_at(OMNI_HERO_MOBY)) != 0
            && peek<std::uint8_t>(hero_at(OMNI_HERO_VEHICLE_MODE)) == 0 && peek<int16_t>(hero_at(OMNI_HERO_UNK308)) != 1
            && peek<std::uint8_t>(hero_at(OMNI_HERO_GRAVITY_MODE)) == 0;
@@ -379,8 +397,19 @@ namespace {
 // met it chaining the Thruster-Pack's long jump. The Heli-Pack's long jump lands through the stop state, so its next
 // jump was always the ground's).
 bool landing_rebound() {
-    return s_cfg.pack_landing_jump && s_cfg.stance_combo && stance_moves() && peek<int32_t>(hero_at(OMNI_HERO_RAIL_LAND)) != 0
+    return s_cfg.pack_landing_jump && pack_jump_held() && peek<int32_t>(hero_at(OMNI_HERO_RAIL_LAND)) != 0
            && peek<int16_t>(hero_at(OMNI_HERO_UNK308)) != 1;
+}
+
+// UYA's flip out of a landing (1.2.673): strafing with the stick pushed (the tag FlipOnLanding, game.cpp), a Jump the
+// game takes on a landing tick, from inside the jump or the flip, is the next flip at once (UYA's
+// hero transitions; the first game jumps plain there, and the mod's own flip waited for the run, two ticks on).
+bool s_landing_flipped = false;
+
+bool landing_flip() {
+    const int st = peek<int32_t>(hero_at(OMNI_HERO_STATE));
+    return s_cfg.landing_flip && peek<int32_t>(hero_at(OMNI_HERO_RAIL_LAND)) != 0 && peek<int16_t>(hero_at(OMNI_HERO_UNK308)) != 1
+           && (enhanced_moves::landing_jump(st) || st == G1_STATE_HIGH_JUMP) && tags::has(tags::Tag::FlipOnLanding);
 }
 
 // The game's state changes: Stance's jump becomes the pack's, and Stance never crouches.
@@ -448,6 +477,16 @@ int32_t enter_move_state(Original original, int32_t asked, int32_t force) {
         return original(to, force);
     }
 
+    // Strafing, the jump out of a landing is the flip (landing_flip).
+    if ((asked == G1_STATE_JUMP || asked == G1_STATE_RUN_JUMP) && landing_flip()) {
+        say("strafe flip: chained on the landing");
+        s_entering = true;
+        const int32_t r = original(G1_STATE_HIGH_JUMP, 1);
+        s_entering = false;
+        s_landing_flipped = r != 0 || peek<int32_t>(hero_at(OMNI_HERO_STATE)) == G1_STATE_HIGH_JUMP;
+        return r;
+    }
+
     // UYA's crouch: with the crouch button held, the throw where the game would swing; the speed he carries in; the
     // throw's blend in.
     const int32_t to = enhanced_moves::throw_instead(asked);
@@ -484,6 +523,7 @@ bool load(openrac::Mod& mod, const Config& config) {
     s_jump_slot = -1;
     s_square_hidden.clear();
     s_stance_jump = s_entering = false;
+    s_landing_flipped = false;
     s_now = 0;
     s_strafe_held = s_strafe_was = s_stance_was = s_stance_pressed = s_square_was = false;
     s_stance_held = s_throw_stance = false;
@@ -509,12 +549,14 @@ bool configure() {
     // Every part counts, so each setting works with all the others off.
     const enhanced_moves::Config& moves = enhanced_moves::config();
     const bool firing = moves.fire_double_jump || s_cfg.double_jump_throw || moves.throw_gives_way;
-    s_any = buttons || movement || firing || moves.crouch_entry || moves.throw_start;
+    s_any = buttons || movement || firing || moves.crouch_entry || moves.throw_start || s_cfg.landing_flip
+            || s_cfg.flip_landing;
     s_landing_steers = buttons || movement;
     s_tick = omni_tick_ntsc();
     // What each hook below does now (connect.h: every hook taken at the start, each asking its part).
     s_want_enter = s_any && (buttons || moves.fire_double_jump || s_cfg.grapple_quiet || moves.crouch_entry
-                             || moves.throw_start || moves.wrench);
+                             || moves.throw_start || moves.wrench
+                             || s_cfg.landing_flip);
     s_movement_on = s_any && movement;
     s_want_movement = s_movement_on || (s_any && s_cfg.stance_combo);  // (stance_combo: the standing crouch throw)
     s_want_steer = s_any && movement && moves.air_steer;
@@ -623,7 +665,8 @@ bool wrench_throws_step(int st, int mode, bool magnet, bool air_throw) {
 
     // A throw waiting: the wrench lets go now (wrench_throw.h), once it is out and ready, aimed by
     // the throw's own rule.
-    if (throw_waiting() && !magnet && wrench_ready(mode, st)) {
+    const bool waiting = throw_waiting();
+    if (waiting && !magnet && wrench_ready(mode, st)) {
         s_square_used = s_square_down;
         const bool stance = s_throw_stance;
         // A Stance throw still in the last crouch throw's end, not moving: the game's crouch throw
@@ -690,12 +733,7 @@ void after_motion_input() {
 
     // The crouch buttons never crouch (but on magnetic ground with the Magneboots).
     if ((s_cfg.stance_pack_jump || s_cfg.stance_combo) && !magnet && on_foot_mode(mode)) {
-        const std::uint32_t held = peek<std::uint32_t>(pad_at(OMNI_PAD_HELD));
-        const std::uint32_t bits = held & s_real;
-        if (bits != 0) {
-            poke<std::uint32_t>(pad_at(OMNI_PAD_HELD), held & ~bits);
-            s_hidden = bits;
-        }
+        hide_crouch();
     }
 
     if ((strafe_throw::on() || stance_throw::on()) && wrench_throws_step(st, mode, magnet, air_throw)) {
@@ -705,7 +743,7 @@ void after_motion_input() {
     // stance_combo: with Stance held, the jump X asks for on the ground is the pack's (Stance alone does
     // nothing: it takes over from stance_pack_jump's Stance-alone jump).
     if (s_cfg.stance_combo) {
-        if (stance_moves() && !magnet
+        if (pack_jump_held() && !magnet
             && (mode == G1_MODE_IDLE || mode == G1_MODE_RUN || mode == G1_MODE_LAND || mode == G1_MODE_ATTACK)
             && pack_jump() != NO_PACK) {
             s_stance_jump = true;
@@ -737,6 +775,12 @@ float planar_angle(float angle) {
     return peek<float>(hero_at(OMNI_HERO_MOVE_YAW));
 }
 
+bool took_landing_flip() {
+    const bool took = s_landing_flipped;
+    s_landing_flipped = false;
+    return took;
+}
+
 bool stance_moves() {
     return s_stance_held && !tags::has(tags::Tag::Backpedalling);
 }
@@ -762,12 +806,12 @@ std::string describe() {
         }
     };
     const enhanced_moves::Config& moves = enhanced_moves::config();
+    add(moves.long_jump_steer > 0.0f, "steering the packs' long jumps");
     add(moves.jumps, "Jump height UYA");
     add(moves.takeoff, "UYA take-off");
     add(moves.edge_jump, "UYA edge jump time");
     add(moves.jump_ceiling, "UYA double jump under a ceiling");
     add(moves.water_jump, "UYA jump out of the water");
-    add(moves.long_jump_steer > 0.0f, "steering the packs' long jumps");
     add(moves.long_jump_strike, "hyper-strike out of the packs' long jumps");
     add(moves.high_jump_strike, "hyper-strike out of the packs' high jumps");
     add(moves.push_time, "double jump push timed the same on every disc");

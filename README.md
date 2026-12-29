@@ -45,7 +45,7 @@ The **Crouch** setting picks what R1 does:
 
 - **Ready:** all of the above (the default).
 - **Pack jump:** one press of R1 does the pack jump.
-- **Vanilla:** the vanilla crouch, unchanged.
+- **Classic crouch:** the vanilla crouch.
 
 **Ready sprint** at 0 takes the extra speed away.
 
@@ -54,8 +54,7 @@ The **Crouch** setting picks what R1 does:
 Change them in the OpenRAC launcher, or in game in the Omni Controls tab.
 
 **Responsive movement** is one switch for everything that makes Ratchet answer sooner: his movement, the
-wrench, moving while firing and the pack changes. Jump height, Jump momentum and Pack long jump steering
-have their own settings.
+wrench, moving while firing and the pack changes. Jump height, Jump momentum and Pack long jump steering have their own settings.
 
 Tip: turn off OpenRAC's **Responsive controls** option.
 
@@ -94,6 +93,7 @@ Interactive Entertainment or Insomniac Games.
 
 **Movement**
 - UYA's running: speeding up, turning and stopping
+- A little tighter turning on the ground when the stick swings quickly
 - UYA's speed and steering in the air
 - Jumps leave the ground at once
 - A moment longer to jump after running off an edge
@@ -102,8 +102,10 @@ Interactive Entertainment or Insomniac Games.
 - UYA's quicker crouch and crouch throw
 - Jump height: Vanilla, or UYA (not recommended)
 - Jump momentum: running speed kept into and out of jumps
-- Steering in the packs' long jumps
-- A gentle push of the stick walks slowly
+- Pack long jump steering: the stick steers the Heli-Pack's and Thruster-Pack's long jumps to either side, harder to turn the further you go (can be switched off)
+- Pull the stick back in a pack long jump to slow it down
+- A modern movement stick: a small round dead zone, and full speed just before the stick's edge
+- His speed follows the stick evenly, from a slow walk up to a full run
 - Tapping Jump fast no longer starts a pack glide by accident
 - The Thruster-Pack's flames and smoke last all the way up a double jump, even one pressed late
 
@@ -124,13 +126,15 @@ Interactive Entertainment or Insomniac Games.
 **Strafing**
 - UYA-style strafing: Hold, Toggle or Always
 - Strafe flips
-- A wrench throw aimed at the crosshair
+- Wrench throw on strafe: a wrench throw aimed at the crosshair, with the same lock-on cone as the guns (can be switched off)
+- Free movement with wrench: with the wrench in hand he moves any way you push while the camera stays (off by default)
+- While strafing he keeps facing the camera's way: wrench swings don't turn him round
 
 **Camera**
 - Camera type: Vanilla, UYA, Modern or Passive
 - Modern camera: follows his running, settles back behind him, looks down in a glide
 - Smooth camera height, and smooth round walls and corners
-- The camera stays on while swimming, hanging on a ledge and swinging
+- The camera stays on while swimming, hanging on a ledge and swinging, and comes up with him on a ledge
 - The camera comes back as you left it after a vendor or a pause
 - Aim camera behind Ratchet
 - Aim view: Centred or Over the shoulder, with Swap side
@@ -147,10 +151,11 @@ Interactive Entertainment or Insomniac Games.
 - Crosshair grows in and shrinks out
 - Red crosshair on enemies; faint when out of ammo
 - Red Swingshot crosshair on swing and grapple points
-- Crosshair opacity
+- Crosshair size and Crosshair opacity
 - Target reticles: Shown or Off
 - Reticle opacity
 - Lock-on cones for controller and mouse
+- Enemy lock-on size: how big every enemy is to lock on to
 - Target crates and buttons
 
 **Weapons**

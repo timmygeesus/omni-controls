@@ -19,6 +19,56 @@
       "description": "Part of Responsive movement: on a controller, Ratchet answers the movement stick in a straight line after a small dead zone, as newer games do: a gentle push walks him slowly. Off: as vanilla (a push under about half does nothing). Leave OpenRAC's stick settings at their defaults with this on."
     },
     {
+      "key": "move_stick_dead_zone",
+      "name": "Movement stick dead zone (%)",
+      "section": "Controls",
+      "type": "int",
+      "default": 10,
+      "min": 0,
+      "max": 40,
+      "description": "A push of the movement stick under this share of its travel does nothing. Needs Modern stick response. 15 is the dead zone until 1.2.705. Default: 10."
+    },
+    {
+      "key": "move_stick_full_at",
+      "name": "Movement stick full push at (%)",
+      "section": "Controls",
+      "type": "int",
+      "default": 95,
+      "min": 60,
+      "max": 100,
+      "description": "A push of this share of the stick's travel or more counts as a full push, so a worn stick still reaches his top speed. 100 is the edge, as until 1.2.705. Default: 95."
+    },
+    {
+      "key": "move_stick_curve",
+      "name": "Movement stick curve (%)",
+      "section": "Controls",
+      "type": "int",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "description": "How much gentler the stick is near the dead zone, for finer control of slow walking. 0 is a straight line, as until 1.2.705. Default: 30."
+    },
+    {
+      "key": "move_slowest_walk",
+      "name": "Slowest walk (% of top speed)",
+      "section": "Controls",
+      "type": "int",
+      "default": 5,
+      "min": 0,
+      "max": 20,
+      "description": "How fast he moves at the gentlest push that moves him; from there his speed grows evenly to his top speed at a full push. 20 is UYA's own: he starts at a fifth of his top speed. Needs Responsive movement. Default: 5."
+    },
+    {
+      "key": "run_turn_tightness",
+      "name": "Running turn tightness (%)",
+      "section": "Controls",
+      "type": "int",
+      "default": 20,
+      "min": 0,
+      "max": 150,
+      "description": "How much harder he turns toward the stick when walking, running and turning round, and how much faster he may turn at most: tighter turns when the stick is swung quickly. Not while a weapon fires. 0 is UYA's own turn. Needs Responsive movement. Default: 20."
+    },
+    {
       "key": "responsive_running",
       "name": "Running",
       "section": "Controls",
@@ -113,6 +163,94 @@
       "type": "bool",
       "default": true,
       "description": "Part of Responsive movement: landing with Ready held and Jump just pressed gives the pack's jump, not a plain hop. Off: as vanilla. Default: on."
+    },
+    {
+      "key": "long_jump_steer",
+      "name": "Pack long jump steering (degrees)",
+      "section": "Controls",
+      "type": "int",
+      "default": 45,
+      "min": 0,
+      "max": 90,
+      "description": "How far the stick can steer a pack's long jump to either side of the way he took off. Default: 45."
+    },
+    {
+      "key": "long_jump_stiffness",
+      "name": "Pack long jump steering stiffness (%)",
+      "section": "Controls",
+      "type": "int",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "description": "The further a pack's long jump is steered to one side, the slower it turns further that way; turning back is never slowed. 100: the turn fades to nothing at the steering's limit. 0: the same speed all the way to the limit, as until 1.2.709. Default: 100."
+    },
+    {
+      "key": "long_jump_brake",
+      "name": "Pack long jump braking (%)",
+      "section": "Controls",
+      "type": "int",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "description": "In a pack's long jump, pulling the stick back slows him, most with the stick straight back; the jump carries on, never under a fifth of its speed. Needs Pack long jump steering. 0 off. Default: 50."
+    },
+    {
+      "key": "long_jump_brake_within",
+      "name": "Pack long jump braking: stick within (degrees of straight back)",
+      "section": "Controls",
+      "type": "int",
+      "default": 45,
+      "min": 5,
+      "max": 150,
+      "description": "A pack's long jump brakes only with the stick this near to straight back, growing to its most straight back. 150 is as 1.2.709: from the steering's 30 degrees on. Default: 45."
+    },
+    {
+      "key": "crouch_flip_takeoff",
+      "name": "Classic crouch: flips take off at once",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "As UYA: a flip from the crouch leaves the ground on its first frame. Off: vanilla's five-tick wait. Needs Crouch: Classic crouch. Default: on."
+    },
+    {
+      "key": "jump_crouch_window",
+      "name": "Classic crouch: Jump then crouch, UYA's time",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "As UYA: Jump followed by the crouch button is the pack's long jump only in the jump's first 3 frames. Off: vanilla's 7 ticks. Needs Crouch: Classic crouch. Default: on."
+    },
+    {
+      "key": "flip_on_landing",
+      "name": "Strafe flips chain on landing",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Strafe flips, as UYA: strafing with the stick pushed, Jump pressed just before or as he lands flips again at once. Off: that press is a plain hop. Default: on."
+    },
+    {
+      "key": "flip_landing_air",
+      "name": "Strafe flips chain a little off the ground",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Strafe flips chain on landing, as UYA: the chained flip still starts when he has been off the ground for a moment as he lands (a bump, a slope, an edge), twice as long as vanilla allows. Off: vanilla's allowance. Default: on."
+    },
+    {
+      "key": "flip_landing_heading",
+      "name": "Strafe flips land along the strafe",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Strafe flips, as UYA: landing from a flip while strafing, he moves the stick's way as after a jump. Off: as vanilla. Default: on."
+    },
+    {
+      "key": "crouch_flip_drift",
+      "name": "Crouch flips drift as strafe flips",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of Strafe flips, as UYA: a flip begun with the crouch button while strafing drifts sideways as a strafe flip does. Off: vanilla's drift. Default: on."
     },
     {
       "key": "uya_wrench",
@@ -260,7 +398,15 @@
       "section": "Controls",
       "type": "bool",
       "default": true,
-      "description": "As in the modern games: while strafing, Wrench throws at the crosshair without stopping: his top half plays the vanilla crouch throw and catch (as Ready + Wrench) while his legs keep going or stand. Needs Strafing. Off: as vanilla."
+      "description": "As in the modern games: while strafing, Wrench throws at the crosshair without stopping: his top half plays the vanilla crouch throw and catch (as Ready + Wrench) while his legs keep going or stand. Needs Strafing and the launcher's Wrench throw on strafe. Off: as vanilla."
+    },
+    {
+      "key": "strafe_swing_forward",
+      "name": "Strafe swings face forward",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "While strafing, a wrench swing or slam keeps him facing the way the camera looks. Off: the swing turns him toward the stick, as vanilla. Default: on."
     },
     {
       "key": "gloves_aim_camera",
