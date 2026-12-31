@@ -204,7 +204,7 @@ struct Options {
     float assist_slowdown = 0.0f, assist_pull = 0.0f;
     // "Glide hold time" (glide_hold_time, hundredths of a second; 0 vanilla; 1.2.654): glide_hold.h.
     float glide_hold = 0.0f, glide_mash_gap = 0.0f;  // (glide_mash_gap: 1.2.655)
-    // A DualSense's triggers (trigger_strength, 0 off, and its parts; 1.2.730): triggers.h.
+    // A DualSense's triggers (dualsense, off by default, and its parts; 1.2.730): triggers.h.
     triggers::Config triggers;
     bool wall_from_him = false;    // "Wall test from Ratchet" (camera_wall_from_him, 1.2.610: wall_from)
     bool smooth_height = false;    // "Camera height moves smoothly" (look_z_step, 1.2.387)
@@ -2945,8 +2945,12 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
     // "Shoot" (r2_shoot)
     opt.shoot = mod.setting<bool>("r2_shoot");
 
-    // "Trigger strength (%)" (trigger_strength; 0 off) and its parts, on a DualSense (1.2.730): triggers.h.
+    // "DualSense (experimental)" (dualsense, 1.2.737; off, the mod never opens the pad) and its parts, the first of them
+    // "Trigger strength (%)" (trigger_strength; 0 off): triggers.h.
     opt.triggers.strength = std::clamp(mod.setting<int>("trigger_strength"), 0, 100);
+    if (!mod.setting<bool>("dualsense")) {
+        opt.triggers.strength = 0;
+    }
     opt.triggers.shoot = opt.shoot && mod.setting<bool>("trigger_shoot");
     opt.triggers.empty = mod.setting<bool>("trigger_empty");
     opt.triggers.at_click = mod.setting<bool>("trigger_fires_at_click");

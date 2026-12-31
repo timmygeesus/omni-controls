@@ -67,12 +67,13 @@ Tip: turn off OpenRAC's **Responsive controls** option.
 ## What stays on
 
 A few things have no setting: the mod's camera speed and second fire button, its keyboard bindings,
-moving while the Swingshot fires, no Bomb Glove auto-aim outside the aim camera, target reticles
-drawn on their enemies, and the DualSense triggers.
+moving while the Swingshot fires, no Bomb Glove auto-aim outside the aim camera, and target
+reticles drawn on their enemies.
 
-## DualSense triggers
+## DualSense (experimental)
 
-On Windows, with a DualSense, Shoot's trigger feels like the weapon in Ratchet's hand:
+Off by default: turn on **DualSense (experimental)** in the settings. On Windows, with a DualSense, Shoot's
+trigger then feels like the weapon in Ratchet's hand:
 
 - **Click** for weapons and gadgets that fire. The shot leaves at the click.
 - **Stiff**, harder the further you pull, for weapons you hold down, and when you're out of ammo.
@@ -190,7 +191,7 @@ Interactive Entertainment or Insomniac Games.
 - Modified Suck Cannon: fired enemies fly where you aim and burst
 - The Swingshot doesn't stop Ratchet when fired
 - His left hand stays on a two-handed weapon while he walks, runs and sprints
-- DualSense triggers on Windows: a click for weapons that fire, a stiff pull for weapons you hold down
+- DualSense (experimental), on Windows: Shoot's trigger clicks for weapons that fire and is stiff for weapons you hold down (off by default)
 
 **Keyboard and mouse**
 - The mod's own key bindings

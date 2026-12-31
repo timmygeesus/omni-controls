@@ -400,7 +400,7 @@
       "default": 100,
       "min": 0,
       "max": 100,
-      "description": "With a DualSense controller on Windows, the triggers feel like what they do. Shoot has two: Click (resists, then clicks through) for weapons and gadgets that fire, and Stiff (resists, harder the further it is pulled) for those held down: Pyrocitor, Tesla Claw, Morph-o-Ray, the Suck Cannon pulling enemies in. Out of ammo it is Stiff. Normal in menus and scenes. How strong, of the most the controller does. 0: off, as vanilla. Default: 100."
+      "description": "Part of DualSense (experimental), a player setting; nothing without it. Shoot has two feels: Click (resists, then clicks through) for weapons and gadgets that fire, and Stiff (resists, harder the further it is pulled) for those held down: Pyrocitor, Tesla Claw, Morph-o-Ray, the Suck Cannon pulling enemies in. Out of ammo it is Stiff. Normal in menus and scenes. How strong, of the most the controller does. 0: off, as vanilla. Default: 100."
     },
     {
       "key": "trigger_shoot",

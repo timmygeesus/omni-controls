@@ -122,7 +122,7 @@ void tell_link() {
         case dualsense::Link::Cable: s_mod->info("Triggers: DualSense found, by cable."); break;
         case dualsense::Link::Wireless: s_mod->info("Triggers: DualSense found, by Bluetooth."); break;
         case dualsense::Link::Refused: s_mod->info("Triggers: Windows would not open the DualSense for the mod."); break;
-        case dualsense::Link::None: s_mod->info("Triggers: no DualSense any more."); break;
+        case dualsense::Link::None: s_mod->info("Triggers: no DualSense in use any more."); break;
     }
 }
 }  // namespace
@@ -143,10 +143,15 @@ void after_pad_poll(bool strafe_works) {
     if (s_mod == nullptr) {
         return;
     }
-    trigger_tuning::poll(s_weapon);
-    Block feels[2] = {k_normal, k_normal};  // by Side
+    const bool on = s_cfg.strength > 0;
+    trigger_tuning::poll(on ? s_weapon : trigger_tuning::kSwitchedOff);
+    tell_link();
     s_shoot = k_normal;
-    if (s_cfg.strength > 0 && tags::has(tags::Tag::Playing) && !tags::has(tags::Tag::InQuickSelect) && on_controller()) {
+    if (!on) {
+        return;
+    }
+    Block feels[2] = {k_normal, k_normal};  // by Side
+    if (tags::has(tags::Tag::Playing) && !tags::has(tags::Tag::InQuickSelect) && on_controller()) {
         Side side;
         if (strafe_works && side_of(s_cfg.buttons.strafe, side)) {
             feels[static_cast<int>(side)] = feel_at(Moment::Strafe, 0, Feel::Normal);  // (the Trigger Maker's alone)
@@ -158,7 +163,6 @@ void after_pad_poll(bool strafe_works) {
         }
     }
     dualsense::want(feels[static_cast<int>(Side::Left)], feels[static_cast<int>(Side::Right)]);
-    tell_link();
 }
 
 void unload() { dualsense::stop(); }

@@ -2,7 +2,7 @@
   "format": 2,
   "id": "omni-controls",
   "name": "Omni Controls",
-  "version": "1.2.736",
+  "version": "1.2.737",
   "author": "Omni Controls",
   "description": "Controls between vanilla Ratchet & Clank and the modern games: UYA's movement, jumps, wrench and camera, strafing, the Modern camera and aim camera, crosshairs, a second fire button, quick wrench throws, Ready (a half crouch you can move in, with its throw, pack jumps and sprint), and the modified Blaster, Devastator, R.Y.N.O., Bomb Glove and Suck Cannon. Each one can be set on its own.",
   "license": "GPL-3.0-or-later",
@@ -305,6 +305,15 @@
       "max": 100,
       "section": "Omni Controls Settings",
       "description": "On a controller, while you push either stick the aim camera follows the enemy the crosshair is on by this share of its movement across the screen, as you strafe or it moves: 100 keeps up with it fully, 40 with two fifths of it. It never turns the camera with both sticks at rest. Shots and lock-on are unchanged. 0: off. Needs the Aim camera. Default: 40."
+    },
+    {
+      "key": "dualsense",
+      "multiplayer": "own",
+      "name": "DualSense (experimental)",
+      "type": "bool",
+      "default": false,
+      "section": "Omni Controls Settings",
+      "description": "DualSense triggers, on Windows. Shoot's trigger feels like the weapon in Ratchet's hand: it clicks for weapons and gadgets that fire, and the shot leaves at the click; it is stiff for weapons held down, and when out of ammo. Off: normal triggers, as vanilla. Tested with a cable only, not over Bluetooth."
     },
     {
       "key": "aim_mouse_sensitivity",
