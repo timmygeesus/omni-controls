@@ -1406,6 +1406,8 @@ float lock_spin() {
     return s_lock_spin;
 }
 
+bool has_ammo(const G1Weapon* weapon) { return loaded(weapon); }
+
 bool homing_rule_on(int item) {
     // Strafing only (owner 1.2.481): outside it the weapons target as the original game does (G1Outside).
     return homing_rule(item) && s_on;

@@ -42,6 +42,7 @@ typedef struct omni_disc {
     uint32_t cam_input;       /* the stick springs, and the pitch steps at +0x10.. */
     uint32_t cam_slide;       /* recentring: threshold, and its lateral spring at +4 */
     uint32_t game_camera;     /* gCameraLvl */
+    uint32_t camera_defs;     /* level data, ptr: the level's camera table (camera_descriptors, OMNI_CAMERA_DEF_*) */
     uint32_t cam_invert_x;    /* the invert horizontal option */
     uint32_t cam_invert_y;    /* the invert vertical option */
 
@@ -87,6 +88,7 @@ static const omni_disc k_omni_discs[] = {
         0x00161D7Cu, /* cam_input */
         0x00161E54u, /* cam_slide */
         0x00166D80u, /* game_camera */
+        0x0015F050u, /* camera_defs (rac1-decomp camera_descriptors; the same place in every level's copy) */
         0x0015EEE0u, /* cam_invert_x */
         0x0015EEDCu, /* cam_invert_y */
         "func_L00_002E9A18", /* orbit_clamp */
@@ -127,6 +129,7 @@ static const omni_disc k_omni_discs[] = {
         0x00161CACu, /* cam_input */
         0x00161D84u, /* cam_slide */
         0x00166C80u, /* game_camera */
+        0x0015EF50u, /* camera_defs (rac1-decomp: US level 00) */
         0x0015EDE0u, /* cam_invert_x */
         0x0015EDDCu, /* cam_invert_y */
         "FUN_L00_002e8568", /* orbit_clamp */

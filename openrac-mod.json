@@ -2,7 +2,7 @@
   "format": 2,
   "id": "omni-controls",
   "name": "Omni Controls",
-  "version": "1.2.722",
+  "version": "1.2.736",
   "author": "Omni Controls",
   "description": "Controls between vanilla Ratchet & Clank and the modern games: UYA's movement, jumps, wrench and camera, strafing, the Modern camera and aim camera, crosshairs, a second fire button, quick wrench throws, Ready (a half crouch you can move in, with its throw, pack jumps and sprint), and the modified Blaster, Devastator, R.Y.N.O., Bomb Glove and Suck Cannon. Each one can be set on its own.",
   "license": "GPL-3.0-or-later",

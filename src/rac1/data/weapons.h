@@ -24,6 +24,7 @@
 
 #include "rac1/data/rac1_numbers.h"
 #include "rac1/move/angles.h"
+#include "rac1/trigger_feel.h"
 
 namespace omni_controls::rac1 {
 
@@ -604,6 +605,27 @@ constexpr G1Ready k_g1_ready[] = {
 // The ready line of a weapon, or null.
 inline const G1Ready* g1_ready(int item) {
     return g1_line_for(k_g1_ready, item);
+}
+// How a DualSense's trigger feels with a weapon in his hand (triggers.cpp, 1.2.730), on the trigger that shoots:
+// `loaded` while it has something to fire (the ammo rule, lock_cam::has_ammo), `empty` while it hasn't. Click for what is
+// fired, the gloves and gadgets too; Stiff for what is held down (owner, 1.2.735). A weapon with no line: G1_TRIGGER_FEEL_ANY.
+struct G1TriggerFeel {
+    int item;  // the weapon (G1_ITEM_*)
+    trigger_feel::Feel loaded;
+    trigger_feel::Feel empty = trigger_feel::Feel::Stiff;
+};
+constexpr G1TriggerFeel G1_TRIGGER_FEEL_ANY = {-1, trigger_feel::Feel::Click};
+constexpr G1TriggerFeel k_g1_trigger_feels[] = {
+    // Held down: they work for as long as Fire is held. (So does the Blaster, but it is a Click: owner.)
+    {G1_ITEM_PYROCITOR,   trigger_feel::Feel::Stiff},
+    {G1_ITEM_TESLA_CLAW,  trigger_feel::Feel::Stiff},
+    {G1_ITEM_MORPH_O_RAY, trigger_feel::Feel::Stiff},
+    // The Suck Cannon: holding an enemy, it shoots; with none ("empty"), it pulls them in while Fire is held.
+    {G1_ITEM_SUCK_CANNON, trigger_feel::Feel::Click, trigger_feel::Feel::Stiff},
+};
+constexpr const G1TriggerFeel& g1_trigger_feel(int item) {
+    const G1TriggerFeel* line = g1_line_for(k_g1_trigger_feels, item);
+    return line != nullptr ? *line : G1_TRIGGER_FEEL_ANY;
 }
 // Its green marker (0x2CDCA4): picture G1_RETICLE_RYNO, sized |G1_MARKER_SIZE - G1_MARKER_SHRINK x the distance
 // from the camera / G1_RYNO_MARKER_SHRINK_DISTANCE| (the R.Y.N.O.'s own distance, not the other markers' 50).

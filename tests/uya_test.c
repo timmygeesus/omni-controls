@@ -1,12 +1,14 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Tests Up Your Arsenal's jump numbers (src/rac1/uya.h), the hyper-strike out of a long jump (move/wrench.h) and a
- * view easing into another (move/view_ease.h). Expected values are worked out by hand (uya.h's from rac3-decomp's PAL
+ * Tests Up Your Arsenal's jump numbers (src/rac1/uya.h), the hyper-strike out of a long jump (move/wrench.h), a view
+ * easing into another (move/view_ease.h) and the axes the camera tilts in (move/up_frame.h). Expected values are worked out by hand (uya.h's from rac3-decomp's PAL
  * literals, its comment).
  */
 #include "expect.h"
 #include "rac1/move/aim_assist.h"
 #include "rac1/move/air.h"
+#include "rac1/move/camera.h"
+#include "rac1/move/up_frame.h"
 #include "rac1/move/view_ease.h"
 #include "rac1/move/wrench.h"
 #include "rac1/uya.h"
@@ -273,6 +275,118 @@ int main(void) {
         EXPECT_EQ(omni_water_flight(1, G1_STATE_DOUBLE_JUMP, G1_MODE_JUMP, 0), 0);
         EXPECT_EQ(omni_water_flight(1, G1_STATE_FALL, G1_MODE_LEDGE, 60), 0);
         EXPECT_EQ(omni_water_flight(0, G1_STATE_DOUBLE_JUMP, G1_MODE_JUMP, 12), 0);
+    }
+
+    // What a level asks of the follow camera (camera.h): its own place is no lean; Kerwan's ledges (8 back, 4 up) are 8.38
+    // from the point 1.5 over him, 17.35 degrees down, where the rest is 4.667 and 6.15; half its stick's 40 degrees of tilt
+    // is 0.2 / 0.7 of them, past the dead zone.
+    {
+        const omni_follow_place rest = {4.64f, 2.0f, 1.5f, 0.0f}, ledge = {8.0f, 4.0f, 1.5f, 0.0f};
+        const omni_follow_place tilted = {4.64f, 1.5f, 1.5f, 0.34906585f}, high = {4.64f, 3.0f, 2.5f, 0.0f};
+        const omni_follow_place none = {NAN, 4.0f, 1.5f, 0.0f};
+        omni_level_lean lean = omni_level_lean_of(&rest);
+        EXPECT_NEAR(lean.length, 1.0, 0.0);
+        EXPECT_NEAR(lean.down, 0.0, 0.0);
+        EXPECT_NEAR(lean.look, 0.0, 0.0);
+        lean = omni_level_lean_of(&ledge);
+        EXPECT_NEAR(lean.length, 8.38153 / 4.66686, 1e-4);
+        EXPECT_NEAR(lean.down, (17.3540 - 6.1504) * 0.0174532925, 1e-4);
+        lean = omni_level_lean_of(&tilted);
+        EXPECT_NEAR(lean.length, 4.64 / 4.66686, 1e-4);
+        EXPECT_NEAR(lean.down, (11.42857 - 6.1504) * 0.0174532925, 1e-4);
+        lean = omni_level_lean_of(&high);
+        EXPECT_NEAR(lean.length, 1.0, 1e-6);
+        EXPECT_NEAR(lean.look, 1.0, 1e-6);
+        lean = omni_level_lean_of(&none);
+        EXPECT_NEAR(lean.length, 1.0, 0.0);
+    }
+
+    // Under a low ceiling (camera.h): a gap under it, half way in a space less than two gaps high, never higher than it was.
+    {
+        EXPECT_NEAR(omni_under_ceiling(11.5f, 10.0f, 12.3f, 0.95f), 11.35, 1e-5);
+        EXPECT_NEAR(omni_under_ceiling(11.5f, 10.0f, 11.8f, 0.95f), 10.9, 1e-5);
+        EXPECT_NEAR(omni_under_ceiling(11.5f, 10.0f, 12.45f, 0.95f), 11.5, 1e-5);
+        EXPECT_NEAR(omni_under_ceiling(11.5f, -INFINITY, 11.8f, 0.95f), 10.85, 1e-5);
+        EXPECT_NEAR(omni_under_ceiling(11.5f, 10.0f, NAN, 0.95f), 11.5, 0.0);
+        EXPECT_NEAR(omni_under_ceiling(11.5f, 10.0f, 9.0f, 0.95f), 11.5, 0.0);
+    }
+
+    // The way from the camera to him (camera.h), no steeper than asked; straight under it, the way round it had.
+    {
+        const float eye[3] = {0.0f, 0.0f, 10.0f}, ahead[3] = {0.0f, 4.0f, 6.0f}, deep[3] = {4.0f, 0.0f, -90.0f};
+        const float under[3] = {0.1f, 0.0f, 0.0f};
+        omni_look look = omni_look_at(eye, ahead, 0.0f, 1.4835f);
+        EXPECT_NEAR(look.yaw, 1.5707963, 1e-5);
+        EXPECT_NEAR(look.pitch, -0.7853982, 1e-5);
+        look = omni_look_at(eye, deep, 1.0f, 1.4835f);
+        EXPECT_NEAR(look.yaw, 0.0, 1e-5);
+        EXPECT_NEAR(look.pitch, -1.4835, 1e-5);
+        look = omni_look_at(eye, under, 1.0f, 1.4835f);
+        EXPECT_NEAR(look.yaw, 1.0, 0.0);
+    }
+
+    // The camera's axes (up_frame.h).
+    {
+        omni_up u = omni_up_world();
+        const float at[3] = {123.456f, -78.9f, 0.1f}, floor_up[3] = {0.0f, 0.0f, 1.0f}, ahead[3] = {0.0f, 1.0f, 0.0f};
+        const float walls[4][3] = {{-1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f}, {1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}};
+        float in[3], out[3], off[3];
+        int i, k, n;
+
+        // The world's own: the very numbers, and nothing to turn.
+        omni_up_in(&u, at, in);
+        omni_up_out(&u, at, out);
+        omni_up_off(&u, floor_up, ahead, off);
+        for (i = 0; i < 3; ++i) {
+            EXPECT_EQ(in[i] == at[i] && out[i] == at[i], 1);
+            EXPECT_NEAR(off[i], 0.0, 0.0);
+        }
+        // Up a wall across his way (+x), over the ceiling, down the far wall and back to the floor, ten steps to each: what he
+        // had ahead goes up the wall with him, the axes stay at right angles, and all the way round they are as they were.
+        for (n = 0; n < 4; ++n) {
+            for (k = 10; k > 0; --k) {
+                omni_up_off(&u, walls[n], ahead, off);
+                for (i = 0; i < 3; ++i) {
+                    off[i] /= (float)k;
+                }
+                omni_up_turn(&u, off);
+                EXPECT_NEAR(omni_up_dot(u.axis[0], u.axis[2]), 0.0, 1e-12);
+                EXPECT_NEAR(omni_up_dot(u.axis[1], u.axis[2]), 0.0, 1e-12);
+                EXPECT_NEAR(omni_up_dot(u.axis[1], u.axis[1]), 1.0, 1e-12);
+            }
+            EXPECT_NEAR(u.axis[2][0], walls[n][0], 1e-6);
+            EXPECT_NEAR(u.axis[2][2], walls[n][2], 1e-6);
+            EXPECT_NEAR(u.axis[1][1], 1.0, 1e-6);  // (his left never moved)
+            if (n == 0) {
+                EXPECT_NEAR(u.axis[0][2], 1.0, 1e-6);  // ahead is up the wall
+                omni_up_in(&u, at, in);
+                EXPECT_NEAR(in[2], -123.456, 1e-4);  // and high is away from it
+                omni_up_out(&u, in, out);
+                for (i = 0; i < 3; ++i) {
+                    EXPECT_NEAR(out[i], at[i], 1e-4);
+                }
+            }
+        }
+        EXPECT_NEAR(omni_up_level(&u), 0.0, 1e-6);
+        EXPECT_EQ(u.tilted, 0);
+        // Off a ceiling, right over: about the way the view looks (along y), so that way stays where it was.
+        omni_up_off(&u, walls[1], ahead, off);
+        EXPECT_NEAR(fabs(off[1]), 3.1415927, 1e-5);
+        EXPECT_NEAR(off[0], 0.0, 1e-5);
+        omni_up_turn(&u, off);
+        EXPECT_NEAR(u.axis[2][2], -1.0, 1e-6);
+        EXPECT_NEAR(u.axis[1][1], 1.0, 1e-6);
+        // Over one corner of a room and back by another: a quarter round, which levelling gives back.
+        u = omni_up_world();
+        omni_up_off(&u, walls[0], ahead, off);
+        omni_up_turn(&u, off);
+        off[0] = 0.0f, off[1] = 0.0f, off[2] = 1.5707963f;  // from that wall to the one beside it (facing -y)
+        omni_up_turn(&u, off);
+        EXPECT_NEAR(u.axis[2][1], -1.0, 1e-6);
+        omni_up_off(&u, floor_up, ahead, off);
+        omni_up_turn(&u, off);
+        EXPECT_NEAR(omni_up_heading(&u, 1.0f), 1.0 + 1.5707963, 1e-6);
+        EXPECT_NEAR(fabs(omni_up_level(&u)), 1.5707963, 1e-6);
     }
 
     // A view easing into another (view_ease.h): the rows come back as they went in, always at right angles.

@@ -14,6 +14,7 @@
 #include "version.h"
 #include "rac1/mod_files.h"
 #include "rac1/overlay.h"
+#include "rac1/program_file.h"
 
 namespace omni_controls::rac1::developer_link {
 
@@ -25,23 +26,18 @@ using Clock = std::chrono::steady_clock;
 
 constexpr const char* kChangesFile = "developer-changes.txt";  // the program's
 constexpr const char* kStatusFile = "developer-status.txt";    // the mod's
-constexpr const char* kEnd = "# end";                          // each file's last line: a file without it is half-written
 constexpr int kPollTicks = 25;                                 // read twice a second or so
-constexpr auto kStale = std::chrono::seconds(5);               // not touched this long: the program is gone
 constexpr auto kNoteTime = std::chrono::seconds(4);            // how long a note stays on screen
 constexpr int kNoteLines = 5;                                  // settings named in a note (then "and N more")
 
 openrac::Mod* s_mod = nullptr;
-std::string s_changes_file, s_status_file;
+ProgramFile s_changes_file;
+std::string s_status_file;
 Changes s_changes;        // the program's changes, as last read
 Changes s_taken;          // those the last settings pass took
 long s_number = 0;        // the program's change count (its "change" line), as last read
 long s_taken_number = 0;  // ... as the last settings pass took it
-bool s_present = false;   // the program runs (its file was touched in the last kStale)
-bool s_seen = false;      // the file was there at the last poll, with this time:
-fs::file_time_type s_seen_time{};
-bool s_touched = false;   // its time has changed since the mod first saw it (a file left behind never counts)
-Clock::time_point s_touched_at{};
+bool s_present = false;   // the program runs (program_file.h)
 int s_ticks = 0;
 int s_beats = 0;
 Used s_used;              // every setting's value as the last settings pass took it
@@ -52,7 +48,7 @@ using mod_files::trim;
 
 // Reads the program's file. False when it can't be read whole (written just now: the last read stands).
 bool read_changes(Changes& out, long& number) {
-    std::ifstream in(fs::u8path(s_changes_file));
+    std::ifstream in(fs::u8path(s_changes_file.path()));
     if (!in) {
         return false;
     }
@@ -60,7 +56,7 @@ bool read_changes(Changes& out, long& number) {
     bool ended = false;
     while (std::getline(in, line)) {
         line = trim(line);
-        if (line == kEnd) {
+        if (line == ProgramFile::kEnd) {
             ended = true;
             break;
         }
@@ -92,7 +88,7 @@ void write_status() {
     for (const auto& [key, value] : s_used) {
         out << key << " = " << value << "\n";
     }
-    out << kEnd << "\n";
+    out << ProgramFile::kEnd << "\n";
 }
 
 // A setting's name and its value as the player reads it (on/off, a choice's name, a number).
@@ -192,17 +188,17 @@ bool load(openrac::Mod& mod) {
     s_changes.clear();
     s_taken.clear();
     s_number = s_taken_number = 0;
-    s_present = s_seen = s_touched = false;
+    s_present = false;
     s_used.clear();
     s_note.clear();
-    s_changes_file.clear();
+    s_changes_file = {};
     s_status_file.clear();
     std::string why;  // (not said: the program shows nothing without its files)
     const std::string dir = mod_files::data_folder(mod, why);
     if (dir.empty()) {
         return false;
     }
-    s_changes_file = (fs::u8path(dir) / kChangesFile).u8string();
+    s_changes_file = ProgramFile((fs::u8path(dir) / kChangesFile).u8string());
     s_status_file = (fs::u8path(dir) / kStatusFile).u8string();
     overlay::add(draw);
     return true;
@@ -214,25 +210,11 @@ const std::string* change_for(const char* key) {
 }
 
 bool poll() {
-    if (s_changes_file.empty() || ++s_ticks < kPollTicks) {
+    if (s_changes_file.path().empty() || ++s_ticks < kPollTicks) {
         return false;
     }
     s_ticks = 0;
-    // The program runs while it touches its file (each second): its time changed in the last kStale, by this game's
-    // own clock (a file left behind by a program that stopped never counts).
-    std::error_code e;
-    const auto time = fs::last_write_time(fs::u8path(s_changes_file), e);
-    if (e) {
-        s_seen = false;
-    } else {
-        if (s_seen && time != s_seen_time) {
-            s_touched = true;
-            s_touched_at = Clock::now();
-        }
-        s_seen = true;
-        s_seen_time = time;
-    }
-    const bool present = s_seen && s_touched && Clock::now() - s_touched_at < kStale;
+    const bool present = s_changes_file.running();
     if (present) {
         Changes read;
         long number = s_number;

@@ -393,6 +393,40 @@
       "description": "A second fire button: Shoot fires or uses your item, as Fire does (Fire still works)."
     },
     {
+      "key": "trigger_strength",
+      "name": "DualSense trigger strength (%)",
+      "section": "Controls",
+      "type": "int",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "description": "With a DualSense controller on Windows, the triggers feel like what they do. Shoot has two: Click (resists, then clicks through) for weapons and gadgets that fire, and Stiff (resists, harder the further it is pulled) for those held down: Pyrocitor, Tesla Claw, Morph-o-Ray, the Suck Cannon pulling enemies in. Out of ammo it is Stiff. Normal in menus and scenes. How strong, of the most the controller does. 0: off, as vanilla. Default: 100."
+    },
+    {
+      "key": "trigger_shoot",
+      "name": "Trigger feel: Shoot",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of DualSense triggers: the trigger Shoot is on feels like the weapon in his hand. Off: a normal trigger. Default: on."
+    },
+    {
+      "key": "trigger_fires_at_click",
+      "name": "Shoot fires at the click",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of DualSense triggers: with Click the shot leaves at the click. Off: at OpenRAC's own Trigger press point, a small pull, before that. Default: on."
+    },
+    {
+      "key": "trigger_empty",
+      "name": "Trigger feel: out of ammo",
+      "section": "Controls",
+      "type": "bool",
+      "default": true,
+      "description": "Part of DualSense triggers: the trigger Shoot is on goes stiff with no ammo left. Off: it feels as with ammo. Default: on."
+    },
+    {
       "key": "quick_throw",
       "name": "Strafe wrench throw",
       "section": "Controls",
@@ -554,7 +588,109 @@
       "section": "Camera",
       "type": "bool",
       "default": true,
-      "description": "Closing a vendor, the mod's camera is as Ratchet left it, the picture gliding there from the vendor's view. Closing the pause menu, it carries on exactly as it was, a glide under way included. Off: it starts again from the vanilla camera's place. Needs Camera type: UYA, Modern or Passive, or the Aim camera."
+      "description": "Closing a vendor, the mod's camera is as Ratchet left it, the picture gliding there from the vendor's view. Closing the pause menu, it carries on exactly as it was, a glide under way included. While the game is stopped with the level still on the screen (a message, or another mod's pause), it stays where it is. Off: it starts again from the vanilla camera's place. Needs Camera type: UYA, Modern or Passive, or the Aim camera."
+    },
+    {
+      "key": "camera_landing_views",
+      "name": "Landing views",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "Landing on a planet, the view the level opens on is shown as in vanilla. It ends when Ratchet walks away from where he landed, or when you turn the camera, strafe or aim: the picture then glides to the mod's camera. Off: the mod's camera takes over at once. Needs Camera type: Modern or Passive, or the Aim camera."
+    },
+    {
+      "key": "camera_shake",
+      "name": "Camera shake",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "Blasts, hard landings and heavy steps shake the mod's camera as they shake the vanilla one. Aiming is not moved by it. Off: the mod's camera never shakes. Needs Camera type: Modern or Passive, or the Aim camera."
+    },
+    {
+      "key": "camera_level_hints",
+      "name": "Level camera hints",
+      "section": "Camera",
+      "type": "choice",
+      "default": "picked",
+      "description": "Some places on a planet ask the vanilla camera to stand further back or higher, to look a certain way, or lock the camera stick. The mod's camera takes that there, added to its own framing. Off: it never does. Kerwan and Orxon: on those two only. Every planet: wherever a planet asks. Needs Camera type: Modern or Passive.",
+      "choices": [
+        {
+          "value": "off",
+          "name": "Off"
+        },
+        {
+          "value": "picked",
+          "name": "Kerwan and Orxon"
+        },
+        {
+          "value": "every",
+          "name": "Every planet"
+        }
+      ]
+    },
+    {
+      "key": "camera_level_framing",
+      "name": "Level camera hints: distance and height",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "The camera goes as far back and as high as the planet asks there. The tilt that comes with it waits while you turn the camera, and is only for Camera type: Modern, never with the mouse. Needs Level camera hints."
+    },
+    {
+      "key": "camera_level_turn",
+      "name": "Level camera hints: turning",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "Where the planet has a way to look, the camera turns there by itself in place of following Ratchet's running. Turning the camera stops it for a moment; never with the mouse, while strafing or aiming. Needs Level camera hints and Camera type: Modern."
+    },
+    {
+      "key": "camera_level_locks",
+      "name": "Level camera hints: locked stick",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "Where the planet locks the camera stick, it doesn't turn the camera, as in vanilla. Strafing and aiming still turn it, and so does the mouse. Needs Level camera hints and Camera type: Modern."
+    },
+    {
+      "key": "camera_faces_warps",
+      "name": "Camera faces his way after a warp",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "Out of a teleporter, or wherever else the game moves Ratchet and starts its camera behind him, the mod's camera starts behind him too, as vanilla. Off: it keeps looking the way it looked before. Needs Camera type: Modern or Passive, or the Aim camera."
+    },
+    {
+      "key": "camera_low_ceilings",
+      "name": "Camera lowers under low ceilings",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "Under a low ceiling the camera comes down a little, as vanilla, so that the ceiling doesn't push it in close. Off: it keeps its height. Needs Camera type: Modern or Passive, or the Aim camera."
+    },
+    {
+      "key": "camera_turns_with_platforms",
+      "name": "Camera turns with turning platforms",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "Standing on something that turns, the camera turns with it, as vanilla, while you leave the camera alone. Never while strafing or aiming, or with the mouse. Off: it keeps looking the same way while Ratchet turns. Needs Camera type: Modern."
+    },
+    {
+      "key": "camera_watches_fall",
+      "name": "Camera watches him fall",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "When Ratchet falls off the level, the camera stops and watches him fall, as vanilla. Off: it falls with him. Needs Camera type: Modern or Passive, or the Aim camera."
+    },
+    {
+      "key": "camera_on_magnet_walls",
+      "name": "Camera tilts on Magneboots walls",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "On the Magneboots' metal the camera stays the mod's and tilts with Ratchet, so that the wall or ceiling he walks on is its floor. Strafing and the aim camera stay off there. Off: the vanilla camera there, as until 1.2.728. Needs Camera type: Modern or Passive, and Always-on camera."
     },
     {
       "key": "camera_glide_back",
@@ -563,6 +699,38 @@
       "type": "bool",
       "default": true,
       "description": "When the game hands the view back from one of its own cameras by a blend or hand-off (first person, a bolt crank, the Trespasser, a scene, a fixed camera, a grind rail), the mod's camera (UYA, Modern, Passive or the aim camera) glides in from the game's last picture in three quarters of a second. Where the game cuts (a teleporter, a gold bolt), it cuts. Off: it eases in from the game's own camera in a fifth of a second."
+    },
+    {
+      "key": "camera_cuts_with_game",
+      "name": "Camera cuts where the game cuts",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "At the start of a level, after a scene, and wherever the game cuts back to its own camera, the mod's camera is in its place at once. Off: it slides there from the vanilla camera's place in a fifth of a second. Needs Camera type: Modern or Passive, or the Aim camera."
+    },
+    {
+      "key": "camera_starts_from_picture",
+      "name": "Camera starts from the picture shown",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "Strafing again while the camera is still easing back, or while the game is still easing from one of its own cameras, the aim camera starts from exactly what is on the screen; and a picture that leans over (the Magneboots) comes upright smoothly. Off: small jumps there. Needs Camera type: Modern or Passive, or the Aim camera."
+    },
+    {
+      "key": "camera_leaves_from_picture",
+      "name": "The game's cameras start from the picture shown",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "When one of the game's own cameras takes over (first person, a bolt crank, a rail), it starts from exactly what is on the screen: over his shoulder, half way through a glide, or a second after the last one. Off: from behind Ratchet, or from an older picture, with a jump. Needs Camera type: Modern or Passive, or the Aim camera."
+    },
+    {
+      "key": "camera_glides_along",
+      "name": "Camera glides along with him",
+      "section": "Camera",
+      "type": "bool",
+      "default": true,
+      "description": "Coming off a grind rail or out of any game camera that was moving with Ratchet, the camera keeps his pace as it glides back behind him. Off: it stops dead and then catches him up. Needs Camera type: Modern or Passive, or the Aim camera."
     },
     {
       "key": "camera_move_helpers",

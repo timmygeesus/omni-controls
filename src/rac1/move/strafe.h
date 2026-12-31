@@ -267,24 +267,11 @@ static inline int omni_surface_velocity(const float stick[3], const float normal
     return 1;
 }
 
-/* Whether he may strafe under this gravity: always under normal gravity; under a surface's gravity
- * (mode 1) only when not standing and not in the Magneboots' own walk, swing or hop. */
-static inline int omni_gravity_allows_strafe(int gravity_mode, int state) {
-    if (gravity_mode == 0) {
-        return 1;
-    }
-    if (gravity_mode != 1) {
-        return 0;
-    }
-    switch (state) {
-        case G1_STATE_IDLE:
-        case G1_STATE_MAGNET_WALK:
-        case G1_STATE_MAGNET_WRENCH:
-        case G1_STATE_MAGNET_HOP:
-            return 0;
-        default:
-            return 1;
-    }
-}
+/* Whether strafing may work under this gravity (the camera on the metal is gravity_allows_camera's to say, game.cpp, since
+ * 1.2.729): only under the world's own. Held by a surface (the
+ * Magneboots' metal, mode 1) down is another way, and theirs is the world's. Until 1.2.727 only standing, walking,
+ * swinging and hopping there were left out, so a crouch or a wrench throw switched them on for as long as it lasted and
+ * the picture turned upright on the wall. */
+static inline int omni_gravity_allows_strafe(int gravity_mode) { return gravity_mode == 0; }
 
 #endif /* OMNI_MOVE_STRAFE_H */

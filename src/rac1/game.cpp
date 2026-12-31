@@ -72,6 +72,8 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetEnvironmentVariableA
 #include "rac1/lob.h"
 #include "rac1/suck_cone.h"
 #include "rac1/glide_hold.h"
+#include "rac1/triggers.h"
+#include "rac1/trigger_tuning.h"
 #include "rac1/grapple_quiet.h"
 #include "rac1/camera_style.h"
 #include "rac1/modes.h"
@@ -79,6 +81,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetEnvironmentVariableA
 #include "rac1/tags.h"
 #include "rac1/demo_idle.h"
 #include "rac1/move/strafe.h"
+#include "rac1/move/up_frame.h"
 #include "rac1/move/view_ease.h"
 #include "rac1/throw_swing.h"
 #include "rac1/uya.h"
@@ -201,6 +204,8 @@ struct Options {
     float assist_slowdown = 0.0f, assist_pull = 0.0f;
     // "Glide hold time" (glide_hold_time, hundredths of a second; 0 vanilla; 1.2.654): glide_hold.h.
     float glide_hold = 0.0f, glide_mash_gap = 0.0f;  // (glide_mash_gap: 1.2.655)
+    // A DualSense's triggers (trigger_strength, 0 off, and its parts; 1.2.730): triggers.h.
+    triggers::Config triggers;
     bool wall_from_him = false;    // "Wall test from Ratchet" (camera_wall_from_him, 1.2.610: wall_from)
     bool smooth_height = false;    // "Camera height moves smoothly" (look_z_step, 1.2.387)
     bool soft_walls = false;       // "Camera eases round walls" (soft_wall_room / soft_wall_step, 1.2.389)
@@ -208,8 +213,25 @@ struct Options {
     bool grapple_fire_pose = false; // "Grapple: his upper body fires the Swingshot" (throw_swing.cpp, 1.2.455)
     bool every_move = false;       // "Camera stays on in every move" (camera_may_work, 1.2.399; Swingshot-only 1.2.395-1.2.398)
     bool shot_glide = false;       // "Smooth missile camera" (shot_camera_tick, 1.2.575)
-    bool away_back = false;        // "Camera back after the vendor or a pause" (away_watch, 1.2.592)
-    bool game_back = false;        // "Smooth return from the game's cameras" (game_hands_back, 1.2.601)
+    bool away_back = false;        // "Camera back after the vendor or a pause" (away_watch, 1.2.592; picture_held, 1.2.723)
+    bool game_back = false;        // "Smooth return from the game's cameras" (k_ways_in, 1.2.601)
+    bool level_views = false;      // "Landing views" (level_view_step, 1.2.724)
+    bool shake = false;            // "Camera shake" (show_view, 1.2.724)
+    // "Level camera hints" (level_hints_step, 1.2.725): on every planet or the picked ones only, and its parts.
+    bool level_everywhere = false;
+    bool level_framing = false;    // the distance, the height, the tilt
+    bool level_turn = false;       // the way it turns the camera
+    bool level_locks = false;      // the camera stick locked
+    bool warp_cut = false;         // "Camera faces his way after a warp" (warp_seen, 1.2.726)
+    bool low_ceilings = false;     // "Camera lowers under low ceilings" (ceiling_step, 1.2.726)
+    bool platform_turn = false;    // "Camera turns with turning platforms" (platform_rate_next, 1.2.726)
+    bool fall_watch = false;       // "Camera watches him fall" (fatal_fall_step, 1.2.726)
+    bool magnet_walls = false;     // "Camera tilts on Magneboots walls" (gravity_allows_camera, up_step, 1.2.729)
+    // How the picture changes hands between the game's cameras and the mod's (k_ways_in, mods_cam_off; 1.2.727):
+    bool cuts = false;             // "Camera cuts where the game cuts"
+    bool picture_in = false;       // "Camera starts from the picture shown"
+    bool picture_out = false;      // "The game's cameras start from the picture shown" (games_camera_gets)
+    bool glide_along = false;      // "Camera glides along with him" (games_pace_step)
     bool shot_along = false;       // "Visibomb fires where the camera looks" (lock_cam set_shot_along_view, 1.2.579)
     bool camera_tuning = false; // Debug "Live camera tuning (camera.txt)": the camera's numbers from a file, live (camera_tuning.cpp)
     bool recorder_log = false;  // Debug "Recorder: game log": a line a tick while the recorder records (recorder_link.cpp)
@@ -299,7 +321,10 @@ struct Hooks {
     // ---- passive camera ----
     bool mods_cam_on = false;    // the mod's camera is on, this camera update (aiming or not)
     bool mods_view_shown = false;   // the mod's view is the one shown
-    float view_yaw = 0.0f, view_pitch = 0.0f;
+    float view_yaw = 0.0f, view_pitch = 0.0f;  // (in the camera's axes: `up`)
+    omni_up up = omni_up_world();  // the axes it works in, z his up: the world's, but on the Magneboots' metal (up_step)
+    float up_v[3] = {0, 0, 0};     // ...how fast they turn, radians a second about each of the world's axes
+    bool up_leans = false;         // ...the trace's: his up isn't the world's
     float view_yaw_rate = 0.0f, view_pitch_rate = 0.0f;
     float pitch_now = 0.0f;  // how much of the distance-by-angle curve is used, 0..1 (pitch_distance_step)
     float stretch = 0.0f;    // the distance his running adds (+ away, - toward), units (stretch_step)
@@ -328,12 +353,10 @@ struct Hooks {
     bool pending_view_on = false;
     int blend_ticks = 0;
     float blend_w = 0.0f;
-    bool handed_back = false;
     float look_z = 0.0f, look_vz = 0.0f;
     // The view of a shot he steers (the Visibomb Gun's missile, "Smooth missile camera", shot_camera_tick, 1.2.575).
     bool shot_in = false;           // the mod's view is gliding into the shot's
-    bool back_on = false;         // ...or back out of it
-    float shot_for = 0.0f;          // ...seconds of either
+    float shot_for = 0.0f;          // ...seconds of it
     omni_view shot_from{};          // ...the view it started from
     float shot_at[3] = {};          // ...where the shot was then (on the view's line, when it is slid there)
     float shot_time = 0.0f;         // ...seconds it takes
@@ -349,13 +372,69 @@ struct Hooks {
     std::uint32_t away_frame = 0;   // ...the last tick it was up
     bool ours_seen = false;         // the mod's camera has been his (ours_frame counts)
     std::uint32_t ours_frame = 0;   // ...the last tick it was
-    bool back_plain = false;        // the glide back (back_on) is from such a view: always, eye and angles eased
-    float back_time = 0.0f;         // ...and takes this long (seconds)
-    const char* back_what = "";     // ...to this, for the trace
+    std::uint32_t ours_here = 0;    // ...how many ticks it has been, since he came into this level
+    // A view the level holds the game's camera at (k_level_held_views, level_view_step, 1.2.724).
+    bool level_view = false;        // it has the picture now
+    bool level_view_over = false;   // it ended this tick: the mod's camera comes on from it
+    gaddr level_view_by = 0;        // the level's camera that holds it, shown or not (0: none)
+    bool level_view_strafe = false; // Strafe as it was last tick
+    float level_view_mouse = 0.0f;  // the mouse's turns since it began (radians)
+    std::string level_asks;         // Trace: what the level asked of the camera when last written, and when
+    std::uint32_t level_asks_frame = 0;
+    // What the mod's camera takes of it (level_hints_step, 1.2.725), eased: its length as a share of its own, how much
+    // higher the point it looks from is, how much further down it looks (radians), each with its speed; how much of the
+    // first two shows (none aiming), and what that lowers the point by.
+    float level_length = 1.0f, level_length_v = 0.0f;
+    float level_look = 0.0f, level_look_v = 0.0f;
+    float level_tilt = 0.0f, level_tilt_v = 0.0f;
+    float level_now = 0.0f;
+    float level_drop = 0.0f;
+    bool level_snap = false;        // the mod's camera has just come on: there at once
+    float level_turn = 0.0f;        // the turn the level asks for this tick, radians a second
+    bool level_way = false;         // the level has a way of its own to look here
+    int level_locks = 0;            // the camera stick locked: 1 its turn, 2 its tilt
+    std::string level_taken;        // Trace: what was taken when last written, and when
+    std::uint32_t level_taken_frame = 0;
+    // A warp (warp_seen, 1.2.726): the record the mod wrote when the last tick ended (the camera it is, the way it
+    // looked), where he was at the camera's last step, and whether the camera cuts to his new place this tick.
+    gaddr record_cam = 0;           // 0: none written
+    float record_fwd[3] = {0, 0, 0};
+    float warp_from[3] = {NAN, NAN, NAN};
+    bool cut_now = false;
+    // Under a low ceiling (ceiling_step): how far the point looked from is lowered, its speed; there at once.
+    float ceiling_drop = 0.0f, ceiling_v = 0.0f;
+    bool ceiling_snap = false;
+    // On something that turns (platform_rate_next): its turn this tick, and the camera's with it, eased (radians a tick).
+    float platform_carry = 0.0f, platform_rate = 0.0f;
+    // The fatal fall (fatal_fall_step): the camera's place, its last speed (a tick's), the angles it began with, how long.
+    bool fall_on = false;
+    float fall_eye[3] = {0, 0, 0}, fall_v[3] = {0, 0, 0};
+    float fall_yaw = 0.0f, fall_pitch = 0.0f, fall_for = 0.0f;
+    // The one glide into the mod's camera's view (glide_begin, glide_step, 1.2.727; the shot's and the vendor's own flags
+    // before): from another picture, the mod's camera at work under it all the while.
+    struct Glide {
+        bool on = false;
+        bool into = false;        // from a shot he steered: the way in, backward (omni_view_into), or a cut from too far
+        omni_view from{};         // the picture it starts from...
+        float along = 0.0f;       // ...which goes with him over the ground by this share of his way (0 stands still)
+        float him[2] = {0, 0};    // ...from where he was
+        omni_view shown{};        // the view shown last
+        float time = 0.0f;        // seconds it takes, and since it began
+        float done = 0.0f;
+        const char* to = "";      // to what, for the trace
+    } glide;
+    // Since play was last interrupted (a scene, a menu, a load) no picture of his play has been shown: nothing to ease from.
+    bool no_picture = true;
+    // How far the game's own camera goes with him over the ground, 0..1 (games_pace_step), and what it goes by.
+    float games_along = 0.0f;
+    std::uint32_t pace_frame = 0;
+    float pace_eye[2] = {0, 0}, pace_him[2] = {0, 0};
+    std::uint32_t him_shown_frame = 0;  // where he was in the last picture (note_game_camera)
+    float him_shown[2] = {0, 0};
     const char* move_name = nullptr; // his move's line in k_camera_moves last tick, for the trace
     std::uint32_t game_cam_tick = 0; // the last tick, in play, a camera of the game's the mod doesn't replace was shown
     bool game_cam_seen = false;
-    bool kept_back = false;          // a glide back was under way when the mod's view was last let go
+    bool kept_glide = false;         // a glide was under way when the mod's view was last let go
     // The handover check (Trace): the game's camera was his last tick; the picture the mod's camera must start from.
     bool check_game_was = false;
     bool check_in = false;
@@ -484,7 +563,7 @@ using game::key_word;
 
 // The yaw the stick is read against: the passive camera's held aim if there is one, else the game camera's.
 float camera_yaw() {
-    return hk.mods_cam_on ? hk.view_yaw : peek<float>(level_at(g_disc->camera_yaw));
+    return hk.mods_cam_on ? omni_up_heading(&hk.up, hk.view_yaw) : peek<float>(level_at(g_disc->camera_yaw));
 }
 
 // Ratchet is under the player's control on foot: a level with his moby, no cutscene, no vehicle.
@@ -577,7 +656,7 @@ bool modes_can_work() {
     if (game_camera_kind() != 0) {  // (-1: no follow camera)
         return false;
     }
-    return omni_gravity_allows_strafe(peek<std::uint8_t>(hero_at(OMNI_HERO_GRAVITY_MODE)), state());
+    return omni_gravity_allows_strafe(peek<std::uint8_t>(hero_at(OMNI_HERO_GRAVITY_MODE)));
 }
 
 // "Camera stays on in every move" (1.2.399, owner; replaces 1.2.395-1.2.398's Swingshot-only setting): the mod's
@@ -763,10 +842,23 @@ const CameraMove& camera_move() {
     return &by_mode == &k_plain_move ? k_move_as_before : by_mode;
 }
 
+// The gravity the mod's camera may work under: the world's own, and, all the time ones (Camera type Modern, Passive), the
+// Magneboots' metal, tilting with him there ("Camera tilts on Magneboots walls", 1.2.729: up_step). A camera that is only
+// there while he strafes or aims stays off on the metal, as strafing and aiming do.
+bool gravity_allows_camera() {
+    const int gravity = peek<std::uint8_t>(hero_at(OMNI_HERO_GRAVITY_MODE));
+    return omni_gravity_allows_strafe(gravity)
+           || (gravity == G1_GRAVITY_METAL && opt.magnet_walls && opt.modes.camera == modes::OnWhen::Always);
+}
+
 // The mod's camera may work now: where the blocks may (above); with "Camera stays on in every move" also
 // wherever the game runs its follow camera or a camera the mod replaces, in play (no cutscene, no vehicle), the
 // gravity allowing it. Only the camera: the strafing mode and aiming stay where the blocks may (in_aiming).
+// Not while the level shows a view of its own through the follow camera (level_view_step, 1.2.724).
 bool camera_may_work() {
+    if (hk.level_view) {
+        return false;
+    }
     if (modes_can_work()) {
         return true;
     }
@@ -777,7 +869,7 @@ bool camera_may_work() {
     if (kind != 0 && replaced_camera(kind) == nullptr) {
         return false;
     }
-    return omni_gravity_allows_strafe(peek<std::uint8_t>(hero_at(OMNI_HERO_GRAVITY_MODE)), state());
+    return gravity_allows_camera();
 }
 
 // The strafing mode / the passive camera: on, asked for and able to work (all three above).
@@ -1521,6 +1613,7 @@ void on_pad_report(Original original, gaddr pad_address, gaddr report, int32_t s
     }
     shoot::after_pad_poll();
     glide_hold::after_pad_poll(tick_seconds());
+    triggers::after_pad_poll(strafe_owns_buttons());
     side_swap_from_pad();
 
     // Strafing asked: the player's own input (strafe_input.h), never the hero's pad copies, which the Quick Select
@@ -2598,6 +2691,20 @@ void settle_needs(const extras::Config& extra_cfg, throw_swing::Amounts& pose_am
         {&opt.shot_along, &passive_camera_on},               // Visibomb fires where the camera looks: the same
         {&opt.away_back, &passive_camera_on},                // Camera back after the vendor: the same
         {&opt.game_back, &passive_camera_on},                // Smooth return from the game's cameras: the same
+        {&opt.level_views, &passive_camera_on},              // Landing views: the same
+        {&opt.shake, &passive_camera_on},                    // Camera shake: the same
+        {&opt.level_framing, &passive_camera_on},            // Level camera hints, distance and height: the same
+        {&opt.level_turn, &modern_camera_on},                // ...turning and the locked stick: the Modern camera
+        {&opt.level_locks, &modern_camera_on},
+        {&opt.warp_cut, &passive_camera_on},                 // Camera faces his way after a warp: the mod's camera
+        {&opt.low_ceilings, &passive_camera_on},             // Camera lowers under low ceilings: the same
+        {&opt.platform_turn, &modern_camera_on},             // Camera turns with turning platforms: the Modern camera
+        {&opt.fall_watch, &passive_camera_on},               // Camera watches him fall: the mod's camera
+        {&opt.magnet_walls, &opt.every_move},                // Camera tilts on Magneboots walls: Always-on camera
+        {&opt.cuts, &passive_camera_on},                     // the ways in and out (1.2.727): the same
+        {&opt.picture_in, &passive_camera_on},
+        {&opt.picture_out, &passive_camera_on},
+        {&opt.glide_along, &passive_camera_on},
         {&opt.move_helpers, &passive_camera_on},             // Camera helpers by his move: the same
         {&opt.fixed_views, &opt.every_move},                 // Camera stays on in fixed-direction views: Always-on camera
         {&opt.wall_jump_follow, &passive_camera_on},        // Camera follows wall jumps: one of the mod's cameras
@@ -2838,6 +2945,15 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
     // "Shoot" (r2_shoot)
     opt.shoot = mod.setting<bool>("r2_shoot");
 
+    // "Trigger strength (%)" (trigger_strength; 0 off) and its parts, on a DualSense (1.2.730): triggers.h.
+    opt.triggers.strength = std::clamp(mod.setting<int>("trigger_strength"), 0, 100);
+    opt.triggers.shoot = opt.shoot && mod.setting<bool>("trigger_shoot");
+    opt.triggers.empty = mod.setting<bool>("trigger_empty");
+    opt.triggers.at_click = mod.setting<bool>("trigger_fires_at_click");
+    if (env_var("OPENRAC_UYA_MOVEMENT_NO_PAD") != nullptr) {
+        opt.triggers.strength = 0;  // (the tests: never the real pad on the desk)
+    }
+
     // "Keyboard and mouse bindings" (keyboard_bindings): the keys from the bindings file.
     opt.key_bindings = mod.setting<bool>("keyboard_bindings");
 
@@ -2898,8 +3014,29 @@ void read_options(openrac::Mod& game_mod, extras::Config& extra_cfg, enhanced_mo
     opt.shot_glide = mod.setting<bool>("shot_camera_glide");
     opt.shot_along = mod.setting<bool>("shot_along_view");
     opt.away_back = mod.setting<bool>("camera_back_after_vendor");
-    // "Smooth return from the game's cameras" (camera_glide_back, 1.2.601): game_hands_back.
+    // "Smooth return from the game's cameras" (camera_glide_back, 1.2.601): k_ways_in.
     opt.game_back = mod.setting<bool>("camera_glide_back");
+    // "Landing views" (camera_landing_views) and "Camera shake" (camera_shake), 1.2.724.
+    opt.level_views = mod.setting<bool>("camera_landing_views");
+    opt.shake = mod.setting<bool>("camera_shake");
+    // "Level camera hints" (camera_level_hints: off / picked / every) and its parts, 1.2.725: level_hints_step.
+    const std::string hints = mod.setting<std::string>("camera_level_hints");
+    const bool hints_on = hints == "picked" || hints == "every";
+    opt.level_everywhere = hints == "every";
+    opt.level_framing = hints_on && mod.setting<bool>("camera_level_framing");
+    opt.level_turn = hints_on && mod.setting<bool>("camera_level_turn");
+    opt.level_locks = hints_on && mod.setting<bool>("camera_level_locks");
+    // What vanilla's camera does in four small places (1.2.726), each its own.
+    opt.warp_cut = mod.setting<bool>("camera_faces_warps");
+    opt.low_ceilings = mod.setting<bool>("camera_low_ceilings");
+    opt.platform_turn = mod.setting<bool>("camera_turns_with_platforms");
+    opt.fall_watch = mod.setting<bool>("camera_watches_fall");
+    opt.magnet_walls = mod.setting<bool>("camera_on_magnet_walls");  // (1.2.729)
+    // How the picture changes hands (1.2.727): k_ways_in, mods_cam_off.
+    opt.cuts = mod.setting<bool>("camera_cuts_with_game");
+    opt.picture_in = mod.setting<bool>("camera_starts_from_picture");
+    opt.picture_out = mod.setting<bool>("camera_leaves_from_picture");
+    opt.glide_along = mod.setting<bool>("camera_glides_along");
     // "Camera helpers by his move" (camera_move_helpers, 1.2.602): k_camera_moves.
     opt.move_helpers = mod.setting<bool>("camera_move_helpers");
     // "Camera stays on in fixed-direction views" (camera_in_fixed_views, 1.2.603): k_replaced_cameras' line 14.
@@ -3282,6 +3419,7 @@ void take_level_hook(openrac::Mod& mod) {
                 took_off_step();
                 replaced_camera_tick();
                 shot_camera_tick();
+                mods_cam_taken_step();
                 write_pending_view();
                 handover_log_tick();
                 // Aim assist chooses its enemy for the next tick's camera step (aim_assist.h).
@@ -3484,6 +3622,9 @@ std::string settings_summary(openrac::Mod& mod, bool strafe, bool extra, const t
     if (opt.shoot) {
         summary += ". Shoot";
     }
+    if (opt.triggers.strength > 0) {
+        summary += ". DualSense triggers: " + std::to_string(opt.triggers.strength) + "%";
+    }
     if (opt.key_bindings) {
         summary += ". Keyboard bindings";
     }
@@ -3539,6 +3680,38 @@ std::string settings_summary(openrac::Mod& mod, bool strafe, bool extra, const t
     }
     if (opt.game_back) {
         summary += ". Smooth return from the game's cameras";
+    }
+    if (opt.level_views) {
+        summary += ". Landing views";
+    }
+    if (opt.shake) {
+        summary += ". Camera shake";
+    }
+    if (opt.level_framing || opt.level_turn || opt.level_locks) {
+        summary += std::string(". Level camera hints") + (opt.level_everywhere ? " on every planet" : "")
+                   + (opt.level_framing ? ", distance and height" : "") + (opt.level_turn ? ", turning" : "")
+                   + (opt.level_locks ? ", the locked stick" : "");
+    }
+    if (opt.warp_cut) {
+        summary += ". Camera faces his way after a warp";
+    }
+    if (opt.low_ceilings) {
+        summary += ". Camera lowers under low ceilings";
+    }
+    if (opt.platform_turn) {
+        summary += ". Camera turns with turning platforms";
+    }
+    if (opt.fall_watch) {
+        summary += ". Camera watches him fall";
+    }
+    if (opt.magnet_walls) {
+        summary += ". Camera tilts on Magneboots walls";
+    }
+    if (opt.cuts || opt.picture_in || opt.picture_out || opt.glide_along) {
+        summary += std::string(". Between the game's cameras and the mod's:") + (opt.cuts ? " cuts with the game," : "")
+                   + (opt.picture_in ? " in from the picture shown," : "") + (opt.picture_out ? " out from it," : "")
+                   + (opt.glide_along ? " gliding along with him," : "");
+        summary.pop_back();
     }
     if (opt.move_helpers) {
         summary += ". Camera helpers by his move";
@@ -3675,6 +3848,9 @@ void configure(openrac::Mod& mod) {
                        opt.strafe_on || opt.modes.movement == modes::OnWhen::StrafeHeld
                            || opt.modes.camera == modes::OnWhen::StrafeHeld
                            || opt.modes.aiming == modes::OnWhen::StrafeHeld);
+    opt.triggers.buttons = opt.buttons;
+    opt.triggers.trace = opt.trace;
+    triggers::load(mod, opt.triggers);  // (after the keys, before extras reads the report)
     opt.mouse_aim = mouse_aim::load(mod, opt.mouse_aim ? opt.mouse_camera_speed : 0, opt.mouse_aim ? opt.mouse_aim_speed : 0);
     // Swingshot steers with the camera: after the modern response and the keys, so it straightens their stick.
     enhanced_moves::set(moves_cfg);  // (extras' hooks ask its parts)
@@ -3796,6 +3972,7 @@ void configure(openrac::Mod& mod) {
         const char* developer = env_var("OPENRAC_UYA_MOVEMENT_DEVELOPER");
         if (developer != nullptr && std::strcmp(developer, "1") == 0) {
             developer_link::load(mod);
+            trigger_tuning::load(mod);
             mod.info("Developer link: on (OPENRAC_UYA_MOVEMENT_DEVELOPER=1)");
         }
     }
@@ -3881,5 +4058,7 @@ void load(openrac::Mod& mod) {
     }
     connect::end_first();
 }
+
+void unload() { triggers::unload(); }
 
 }  // namespace omni_controls::rac1

@@ -150,6 +150,8 @@ void note_own_lock(bool on);
 // outside strafing the weapons target as the original game does). The gold Devastator's missiles then pick no new
 // targets of their own: nothing marks them.
 bool homing_rule_on(int item);
+// Whether the weapon has something to fire now: the ammo rule (weapons.h). A weapon with no line (null): yes.
+bool has_ammo(const G1Weapon* weapon);
 
 // After the level's tick, before the picture: with the reticles hidden or off, the green target
 // markers (Blaster 0x26, R.Y.N.O. 0x23, Devastator 0x27, placed, 0xFF0FFF0F) leave the reticle

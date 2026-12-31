@@ -58,6 +58,7 @@ enum {
 
     /* The ground under him. */
     OMNI_HERO_GROUND_NORMAL = 0x270,
+    OMNI_HERO_GRAVITY_DIR = 0x290,    /* f32 x 3: the way he falls: down, or into the metal the Magneboots hold him to */
     OMNI_HERO_LAST_GROUND_Z = 0x2B8,
     OMNI_HERO_GROUND_DISTANCE = 0x2DC,
     OMNI_HERO_GROUND_PITCH = 0x2E4,   /* f32: the slope under him */
@@ -330,6 +331,8 @@ enum {
     OMNI_GAME_CAMERA_UNDERWATER = 0x394, /* s32: its place is under water: the blue picture and fog (L00 0x1F8E98,
                                          0x1F74F8), muffled sounds (0x28DEE8); worked out at the end of the camera's
                                          update (0x1ED170) */
+    OMNI_GAME_CAMERA_SHAKE = 0x160,   /* its two shakes (apply_camera_shake, OMNI_SHAKE_*): the first moves the picture
+                                         along its up row, the second along its forward row */
     OMNI_GAME_CAMERA_ACTIVE = 0x180,  /* ptr: the camera the game runs (its record: rows +0x00, place +0x30), copied here
                                          at the end of the camera's update (Camera_UpdateFrame L00 0x1ED428) */
     OMNI_GAME_CAMERA_BLEND = 0x270,   /* s16: the game easing from its last camera into that one; 0 none */
@@ -359,6 +362,29 @@ enum {
     OMNI_CAMERA_HEIGHT = 0x160,       /* f32: how far over the pivot it looks from */
     OMNI_CAMERA_DISTANCE_DEFAULT = 0x188, /* f32: the distance's default */
     OMNI_CAMERA_DISTANCE_LESS = 0x200,    /* f32: taken off the distance for the offset's goal length (follow_camera_orbit) */
+    /* ...and what the level (its volume cameras, kinds 17, 18, 22, 23), its scripts and his state ask of it this tick:
+       written before the follow camera's update, cleared at its end (follow_camera_approach). */
+    OMNI_CAMERA_LOOK_GOAL = 0xF4,     /* f32: the height it looks at over him... */
+    OMNI_CAMERA_LOOK_ASKED = 0x11A,   /* ...s16: asked this tick */
+    OMNI_CAMERA_DISTANCE_ASKED = 0x16C, /* s16, and its goal */
+    OMNI_CAMERA_HEIGHT_ASKED = 0x16E, /* s16, and its goal */
+    OMNI_CAMERA_DISTANCE_GOAL = 0x170,  /* f32 */
+    OMNI_CAMERA_HEIGHT_GOAL = 0x17C,  /* f32 */
+    OMNI_CAMERA_AUTO_SPEED = 0x1BC,   /* f32: radians a tick at a full push, for the turn below */
+    OMNI_CAMERA_AUTO_YAW = 0x1C4,     /* f32, -1..1: a turn made for the player while the stick is left alone; 0 none */
+    OMNI_CAMERA_CARRY_YAW = 0x1C8,    /* f32, radians: how far what he stands on turned him this tick (his +0x14C) */
+    OMNI_CAMERA_AUTO_PITCH = 0x1CC,   /* f32, radians: the tilt it goes to while the stick is left alone; 0 none */
+    OMNI_CAMERA_VOLUME = 0x220,       /* ptr: the level's volume camera that has the follow camera now; 0 none */
+    /* A camera's record: which line of the level's camera table (addresses.h camera_defs) made it. A line: */
+    OMNI_CAMERA_DEF = 0x84,           /* s16 */
+    OMNI_CAMERA_DEF_SIZE = 0x20,
+    OMNI_CAMERA_DEF_PARAMS = 0x1C,    /* ptr: its own numbers, by its kind... */
+    OMNI_SWING_VOLUME_TURN = 0x00,    /* ...a swing volume's (kind 17), f32: how fast it turns the camera its way; 0: it doesn't */
+    OMNI_SWING_VOLUME_TYPE = 0x2C,    /* ...and s16: what it does (rac1_numbers.h) */
+    /* A shake (OMNI_GAME_CAMERA_SHAKE, two of 0x10): its amplitude first. */
+    OMNI_SHAKE_OFFSET = 0x04,         /* f32: how far it moved the picture this tick */
+    OMNI_SHAKE_LENGTH = 0x0C,         /* s32: its whole length; 0 while there is none */
+    OMNI_SHAKE_SIZE = 0x10,
     /* The follow camera's input tunables (addresses.h cam_input): the stiffness first. */
     OMNI_CAM_INPUT_DAMPING = 0x04,
     OMNI_CAM_INPUT_PITCH_TRACK = 0x10,

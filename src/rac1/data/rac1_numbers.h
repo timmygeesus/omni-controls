@@ -64,8 +64,26 @@
 #define G1_MENU_SOUND_FLAGS 17
 /* The game mode word (addresses.h game_mode, with a level loaded): the pause or main menu. */
 #define G1_GAME_MODE_MENU 3
+/* ...the game stopped with a message or a question over the level (mode_freeze_init, 0x1FBC80): the level is drawn as it
+   was and nothing in it runs. Another mod may pause the game this way too. */
+#define G1_GAME_MODE_MESSAGE 4
 /* ...a vendor's menu: VendorOpenMenu sets it (L00 0x29BCD0), buying or leaving puts 0 back (0x29BF4C, 0x29C30C). */
 #define G1_GAME_MODE_VENDOR 5
+/* Where the follow camera stands on every level while nothing asks otherwise (follow_camera_init): behind him, over his
+   feet, and the height over them it looks at. */
+#define G1_CAMERA_REST_DISTANCE 4.64f
+#define G1_CAMERA_REST_HEIGHT 2.0f
+#define G1_CAMERA_REST_LOOK 1.5f
+/* Full tilt of its stick, radians (follow_camera_turn_and_pitch; past the dead zone G1_CAMERA_PITCH_DEAD). */
+#define G1_CAMERA_FULL_TILT 0.69813170f
+/* The planets the mod names (the game's level numbers). */
+#define G1_LEVEL_KERWAN 3
+#define G1_LEVEL_ORXON 10
+/* The level's cameras that steer the follow camera from a box and are never the running one (OMNI_CAMERA_KIND; rac1-decomp
+   volume_camera_swing, volume_camera_aim). */
+#define G1_CAMERA_SWING_VOLUME 17        /* turns it, or puts it at a distance and height */
+#define G1_SWING_VOLUME_CUT 5            /* ...its type that puts it there at once and holds it (a landing's view) */
+#define G1_CAMERA_AIM_VOLUME 23          /* holds it at a place, looking at him (a landing's view) */
 #define G1_RUN_JUMP_WINDOW 9             /* X remembered this many ticks while running */
 #define G1_IDLE_JUMP_WINDOW 7            /* ...while standing */
 #define G1_RUN_JUMP_AIR_TICKS 4          /* X still jumps this long after running off an edge */
@@ -243,6 +261,7 @@ enum {
     G1_STATE_MAGNET_WRENCH = 0x70,
     G1_STATE_MAGNET_HOP = 0x71,
     G1_STATE_RUN_WADING = 0x73,
+    G1_STATE_FATAL_FALL = 0x77,            /* fallen off the level: two seconds of it, then the respawn */
     G1_STATE_OWN_STRAFE = 0x81,
 };
 
@@ -272,6 +291,13 @@ enum {
     G1_FISH_SWIMS = 1,
     G1_FISH_WAITS = 2,
     G1_FISH_ATTACKS = 3,
+};
+
+/* What pulls him down (hero +0x20B3; the way it pulls: OMNI_HERO_GRAVITY_DIR). */
+enum {
+    G1_GRAVITY_WORLD = 0,
+    G1_GRAVITY_METAL = 1,   /* the Magneboots' metal: into the surface he stands on */
+    G1_GRAVITY_POINT = 2,   /* toward a point */
 };
 
 /* Control modes (hero +0x208C) that count as on foot. */

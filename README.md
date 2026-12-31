@@ -61,8 +61,17 @@ Tip: turn off OpenRAC's **Responsive controls** option.
 ## What stays on
 
 A few things have no setting: the mod's camera speed and second fire button, its keyboard bindings,
-moving while the Swingshot fires, no Bomb Glove auto-aim outside the aim camera, and target reticles
-drawn on their enemies.
+moving while the Swingshot fires, no Bomb Glove auto-aim outside the aim camera, target reticles
+drawn on their enemies, and the DualSense triggers.
+
+## DualSense triggers
+
+On Windows, with a DualSense, Shoot's trigger feels like the weapon in Ratchet's hand:
+
+- **Click** for weapons and gadgets that fire. The shot leaves at the click.
+- **Stiff**, harder the further you pull, for weapons you hold down, and when you're out of ammo.
+
+Tested with a cable. Bluetooth should work too, but hasn't been tried yet.
 
 ## NTSC-U
 
@@ -136,6 +145,12 @@ Interactive Entertainment or Insomniac Games.
 - Smooth camera height, and smooth round walls and corners
 - The camera stays on while swimming, hanging on a ledge and swinging, and comes up with him on a ledge
 - The camera comes back as you left it after a vendor or a pause
+- A planet's landing views show as in vanilla, and the camera shakes when vanilla's does
+- On Kerwan and Orxon the camera moves back, up or round where the planet asks for it
+- On Magneboots walls and ceilings the camera tilts with him
+- After a teleporter or a respawn the camera starts behind him
+- The camera comes down under low ceilings, turns with turning platforms, and watches him fall off a level
+- Smoother changes between the game's cameras and the mod's
 - Aim camera behind Ratchet
 - Aim view: Centred or Over the shoulder, with Swap side
 - Aim distance: UYA, Normal or Close
@@ -169,6 +184,7 @@ Interactive Entertainment or Insomniac Games.
 - Modified Suck Cannon: fired enemies fly where you aim and burst
 - The Swingshot doesn't stop Ratchet when fired
 - His left hand stays on a two-handed weapon while he walks, runs and sprints
+- DualSense triggers on Windows: a click for weapons that fire, a stiff pull for weapons you hold down
 
 **Keyboard and mouse**
 - The mod's own key bindings

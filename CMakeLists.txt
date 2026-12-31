@@ -53,7 +53,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 openrac_add_mod(uya_movement MANIFEST ${omni_manifest}
                 SOURCES src/mod.cpp src/rac1/game.cpp src/rac1/extras.cpp src/rac1/enhanced_moves.cpp
                         src/rac1/aim_assist.cpp src/rac1/glide_hold.cpp src/rac1/thruster_flames.cpp src/rac1/throw_swing.cpp src/rac1/sprint_clip.cpp src/rac1/lock_cam.cpp src/rac1/crosshair.cpp
-                        src/rac1/debug_view.cpp src/rac1/demo_idle.cpp src/rac1/suck_cannon.cpp src/rac1/projectile.cpp src/rac1/lob.cpp src/rac1/bomb_glove.cpp src/rac1/gloves.cpp src/rac1/suck_cone.cpp src/rac1/tags.cpp src/rac1/game_access.cpp src/rac1/shoot.cpp src/rac1/gold_switch.cpp src/rac1/swingshot.cpp src/rac1/grapple_quiet.cpp src/rac1/key_bindings.cpp src/rac1/activate.cpp src/rac1/prompt_text.cpp src/rac1/camera_tuning.cpp src/rac1/recorder_link.cpp src/rac1/stick_response.cpp src/rac1/mouse_aim.cpp src/rac1/strafe_input.cpp src/rac1/wrench_throw.cpp src/rac1/strafe_throw.cpp src/rac1/stance_throw.cpp src/rac1/ryno.cpp src/rac1/keeps_target.cpp src/rac1/menu_sound.cpp src/rac1/overlay.cpp src/rac1/pack_picture.cpp src/rac1/world_markers.cpp src/rac1/settings_menu.cpp src/rac1/water_jump_fish.cpp src/rac1/connect.cpp src/rac1/developer_link.cpp)
+                        src/rac1/debug_view.cpp src/rac1/demo_idle.cpp src/rac1/suck_cannon.cpp src/rac1/projectile.cpp src/rac1/lob.cpp src/rac1/bomb_glove.cpp src/rac1/gloves.cpp src/rac1/suck_cone.cpp src/rac1/tags.cpp src/rac1/game_access.cpp src/rac1/shoot.cpp src/rac1/gold_switch.cpp src/rac1/swingshot.cpp src/rac1/grapple_quiet.cpp src/rac1/key_bindings.cpp src/rac1/activate.cpp src/rac1/prompt_text.cpp src/rac1/camera_tuning.cpp src/rac1/recorder_link.cpp src/rac1/stick_response.cpp src/rac1/mouse_aim.cpp src/rac1/strafe_input.cpp src/rac1/wrench_throw.cpp src/rac1/strafe_throw.cpp src/rac1/stance_throw.cpp src/rac1/ryno.cpp src/rac1/keeps_target.cpp src/rac1/menu_sound.cpp src/rac1/overlay.cpp src/rac1/pack_picture.cpp src/rac1/world_markers.cpp src/rac1/settings_menu.cpp src/rac1/water_jump_fish.cpp src/rac1/connect.cpp src/rac1/developer_link.cpp src/rac1/triggers.cpp src/rac1/dualsense.cpp src/rac1/trigger_tuning.cpp)
 # Includes are relative to src/.
 target_include_directories(uya_movement PRIVATE src "${omni_generated_dir}")
 # Warnings on; no fused multiply-add, so float results match the game's own maths.
@@ -74,6 +74,10 @@ if(BUILD_TESTING)
   add_executable(omni_prompt_words_test tests/prompt_words_test.cpp)
   target_include_directories(omni_prompt_words_test PRIVATE src)
   add_test(NAME omni_prompt_words COMMAND omni_prompt_words_test)
+  # What is sent to a DualSense's triggers, and when a pull counts.
+  add_executable(omni_trigger_feel_test tests/trigger_feel_test.cpp)
+  target_include_directories(omni_trigger_feel_test PRIVATE src)
+  add_test(NAME omni_trigger_feel COMMAND omni_trigger_feel_test)
   add_executable(uya_movement_uya_test tests/uya_test.c)
   target_include_directories(uya_movement_uya_test PRIVATE src tests)
   set_target_properties(uya_movement_uya_test PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)

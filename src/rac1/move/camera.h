@@ -85,6 +85,74 @@ static inline int omni_camera_stick_active(float x, float y, int flags) {
     return turning || pitching;
 }
 
+/* ---- what a level asks of the follow camera, for a camera of the mod's own (1.2.725) ---- */
+
+/* A place of the follow camera: `distance` behind him and `height` over his feet, looking at the point `look` over them,
+ * its stick held at `tilt` (radians, + = the camera higher; what the level asks for it, the dead zone still in it). */
+typedef struct {
+    float distance, height, look, tilt;
+} omni_follow_place;
+
+/* How that place differs from the one the follow camera rests at: the way from the point looked at to the eye as a share
+ * of the rest's, how much further down it looks (radians), and how much higher the point is. */
+typedef struct {
+    float length, down, look;
+} omni_level_lean;
+
+static inline void omni_follow_view(const omni_follow_place* p, float* length, float* down) {
+    const float push = p->tilt / G1_CAMERA_FULL_TILT;
+    const float past = fabsf(push) - G1_CAMERA_PITCH_DEAD;
+    const float tilt = past > 0.0f ? copysignf(past / (1.0f - G1_CAMERA_PITCH_DEAD), push) * G1_CAMERA_FULL_TILT : 0.0f;
+    const float back = p->distance * cosf(tilt);
+    const float up = p->height + p->distance * sinf(tilt) - p->look;
+    *length = sqrtf(back * back + up * up);
+    *down = atan2f(up, back);
+}
+
+static inline omni_level_lean omni_level_lean_of(const omni_follow_place* asked) {
+    const omni_follow_place rest = {G1_CAMERA_REST_DISTANCE, G1_CAMERA_REST_HEIGHT, G1_CAMERA_REST_LOOK, 0.0f};
+    const omni_level_lean none = {1.0f, 0.0f, 0.0f};
+    omni_level_lean lean = none;
+    float length, down, rest_length, rest_down;
+    if (!isfinite(asked->distance) || !isfinite(asked->height) || !isfinite(asked->look) || !isfinite(asked->tilt) ||
+        !(asked->distance > 0.5f && asked->distance < 40.0f)) {
+        return none;
+    }
+    omni_follow_view(asked, &length, &down);
+    omni_follow_view(&rest, &rest_length, &rest_down);
+    lean.length = length / rest_length;
+    lean.down = down - rest_down;
+    lean.look = asked->look - rest.look;
+    return lean;
+}
+
+/* ---- under a low ceiling, and watching him fall (1.2.726) ---- */
+
+/* The height to look from under a ceiling, as the follow camera's (follow_camera_springs): `look`, or `gap` under the
+ * ceiling where that is lower, or half way between floor and ceiling where they are less than two gaps apart. No floor
+ * found: -INFINITY. */
+static inline float omni_under_ceiling(float look, float floor, float ceiling, float gap) {
+    if (!isfinite(look) || !isfinite(ceiling) || !(ceiling > floor)) {
+        return look;
+    }
+    return fminf(look, ceiling - floor < 2.0f * gap ? 0.5f * (floor + ceiling) : ceiling - gap);
+}
+
+/* The way from `eye` to `at` (yaw, pitch; radians), no steeper than `steepest`. Straight over or under it there is no way
+ * round: `yaw` as it was. */
+typedef struct {
+    float yaw, pitch;
+} omni_look;
+
+static inline omni_look omni_look_at(const float eye[3], const float at[3], float yaw, float steepest) {
+    const float x = at[0] - eye[0], y = at[1] - eye[1], z = at[2] - eye[2];
+    const float flat = sqrtf(x * x + y * y);
+    omni_look look;
+    look.yaw = flat > 0.3f ? atan2f(y, x) : yaw;
+    look.pitch = fmaxf(-steepest, fminf(steepest, atan2f(z, flat)));
+    return look;
+}
+
 /* ---- UYA's other camera values (Camera type Responsive Classic; the setting "UYA camera" until 1.2.533) ---- */
 
 /* rac3-decomp: camera_manual_input (the right stick's springs), the pitch steps, the recentring

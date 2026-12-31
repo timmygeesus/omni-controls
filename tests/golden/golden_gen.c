@@ -124,7 +124,7 @@ int main(void) {
             const int side_c = ri(0, 1);
             const int side_b = ri(0, 7);
             const float side = omni_side_change_factor(&sides, side_b, side_c);
-            const int gravity_b = ri(0, 0x40);
+            (void)ri(0, 0x40); /* (his state, until 1.2.728: the draws after it stay the same) */
             const int gravity_a = ri(0, 3);
             const int hip_c = ri(0, 1);
             const int hip_b = ri(0, 0x40);
@@ -135,7 +135,7 @@ int main(void) {
                    omni_backpedalling(sector, stick), omni_stick_vs_facing(facing_a, face),
                    (double)side, sides.left, sides.right, omni_off_camera(face, cam, off_c),
                    omni_strafe_standing_start(face, cam, stick), omni_flip_wanted(stick, flip_b),
-                   omni_hip_twist_on(stick, hip_b, hip_c), omni_gravity_allows_strafe(gravity_a, gravity_b));
+                   omni_hip_twist_on(stick, hip_b, hip_c), omni_gravity_allows_strafe(gravity_a));
             const float twist_a = rf(-3.2f, 3.2f);
             const int drift_c = ri(0, 1);
             const float drift_a = rf(0.0f, 0.2f);

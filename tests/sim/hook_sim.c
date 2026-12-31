@@ -26,6 +26,7 @@
 static void* open_library(const char* path) { return (void*)LoadLibraryA(path); }
 static void* find_symbol(void* lib, const char* name) { return (void*)GetProcAddress((HMODULE)lib, name); }
 static void clear_env(const char* name) { SetEnvironmentVariableA(name, NULL); }
+static void set_env(const char* name) { SetEnvironmentVariableA(name, "1"); }
 
 /* A crash says where: the library and the place in it of the failing code and of each caller, on stderr.
  * tests/sim/crash_where.py turns the mod's places into function names. */
@@ -83,6 +84,7 @@ static void report_crashes(void) {}
 static void* open_library(const char* path) { return dlopen(path, RTLD_NOW | RTLD_LOCAL); }
 static void* find_symbol(void* lib, const char* name) { return dlsym(lib, name); }
 static void clear_env(const char* name) { unsetenv(name); }
+static void set_env(const char* name) { setenv(name, "1", 1); }
 #endif
 
 #include "openrac/games/rac1.h"
@@ -121,6 +123,11 @@ static void wrf(uint32_t at, float v) { memcpy(ram + at, &v, 4); }
 static float rdf(uint32_t at) {
     float v;
     memcpy(&v, ram + at, 4);
+    return v;
+}
+static uint16_t rd16(uint32_t at) {
+    uint16_t v;
+    memcpy(&v, ram + at, 2);
     return v;
 }
 static void wr16(uint32_t at, uint16_t v) { memcpy(ram + at, &v, 2); }
@@ -212,8 +219,33 @@ static const combo combos[] = {
     {"camera_modern_quiet", "camera_mode=modern,strafing=hold,trace=0"},
     /* Played by script, not at random (quick_landing_tick). */
     {"camera_quick_landing", "camera_mode=modern,strafing=hold,trace=1,trace_frames=1"},
+    /* The same, stopped twice with the level on the screen (game_stopped). */
+    {"camera_game_stopped", "camera_mode=modern,strafing=hold,trace=1,trace_frames=1"},
+    /* Landings: a view the level holds the follow camera at, and a shake (landing_view_tick). */
+    {"camera_landing_view", "camera_mode=modern,strafing=hold,trace=1,trace_frames=1"},
+    /* What a level asks of the follow camera, on Kerwan (level_hints_tick). */
+    {"camera_level_hints", "camera_mode=modern,strafing=hold,trace=1,trace_frames=1"},
+    /* A low ceiling, a turning platform, warps, a fatal fall (small_things_tick). */
+    {"camera_small_things", "camera_mode=modern,strafing=hold,trace=1,trace_frames=1"},
+    /* Every way the picture changes hands between the game's cameras and the mod's (handovers_tick), the mod's camera on
+     * all the time, and only while Strafe is held. */
+    {"camera_handovers", "camera_mode=modern,strafing=hold,camera_side=left_right,trace=1,trace_frames=1"},
+    {"camera_handovers_strafe", "camera_mode=original,strafing=hold,trace=1,trace_frames=1"},
+    /* On the Magneboots' metal: walking, then a crouch and a wrench throw there (handovers_tick). */
+    {"camera_magnet_wall", "camera_mode=modern,strafing=hold,trace=1,trace_frames=1"},
+    /* Up a wall of it, over the ceiling and off (walls_tick): the camera tilting with him. */
+    {"camera_on_walls", "camera_mode=modern,strafing=hold,trace=1,trace_frames=1"},
 };
 static const combo* current;
+/* 0: none of them; 1 the first, 2 the second, 3 the Magneboots' metal, 4 a wall and a ceiling of it. */
+static int handovers(void) {
+    return strcmp(current->name, "camera_handovers") == 0 ? 1 : strcmp(current->name, "camera_handovers_strafe") == 0 ? 2
+           : strcmp(current->name, "camera_magnet_wall") == 0 ? 3
+           : strcmp(current->name, "camera_on_walls") == 0 ? 4 : 0;
+}
+static openrac_camera picture;  /* the picture on the screen (in those two)... */
+static openrac_camera mods_set; /* ...the view the mod holds over the game's... */
+static int mods_holds;          /* ...while it does */
 
 /* The manifest's defaults (openrac-mod.json), apart from the testing toggles r1_ready_stance and
  * r1_sprint (off here, so the older recordings stay as they were; the last combinations turn them on). */
@@ -288,10 +320,17 @@ static int host_loaded_level(void) { return level_loaded; }
 
 static openrac_pad_fn pad_fn;
 static void* pad_user;
+static openrac_pad_fn pad_fns[8]; /* every one the mod gave (pad_fn: the last), for camera_landing_view */
+static void* pad_users[8];
+static int pad_fn_count;
 static int host_on_pad(openrac_mod* m, openrac_pad_fn fn, void* user) {
     (void)m;
     pad_fn = fn;
     pad_user = user;
+    if (pad_fn_count < 8) {
+        pad_fns[pad_fn_count] = fn;
+        pad_users[pad_fn_count++] = user;
+    }
     return 0;
 }
 
@@ -364,25 +403,64 @@ static void draw_overlay(void) {
 
 static int host_camera_set(openrac_mod* m, const openrac_camera* c) {
     (void)m;
+    mods_holds = c != NULL;
+    if (c) {
+        mods_set = *c;
+    }
     if (!c) {
         out("camera_set release");
     } else {
+        /* OpenRAC refuses rows that aren't unit vectors at right angles: said here, a proper turn (not mirrored) too. */
+        float worst = 0.0f;
+        for (int i = 0; i < 3; ++i) {
+            const int j = (i + 1) % 3, k = (i + 2) % 3;
+            worst = fmaxf(worst, fabsf(c->forward[j] * c->left[k] - c->forward[k] * c->left[j] - c->up[i]));
+            worst = fmaxf(worst, fabsf(c->left[j] * c->up[k] - c->left[k] * c->up[j] - c->forward[i]));
+        }
+        if (!(worst < 2e-6f)) {
+            out("camera_set: its rows are %g off", worst);
+        }
         out("camera_set eye %a %a %a fwd %a %a %a", c->eye[0], c->eye[1], c->eye[2], c->forward[0], c->forward[1],
             c->forward[2]);
     }
     return OPENRAC_HOOK_OK;
 }
 static int host_camera_view(openrac_camera* v) {
+    if (handovers()) {
+        *v = picture;
+        return OPENRAC_HOOK_OK;
+    }
     memset(v, 0, sizeof *v);
     v->eye[1] = -6.0f;
     v->eye[2] = 2.5f;
     v->forward[1] = 1.0f;
     return OPENRAC_HOOK_OK;
 }
+static float flat_wall = 1000.0f; /* ...and, in camera_on_walls, a wall across his way (x) */
+static float flat_ceiling, flat_floor; /* camera_small_things: the level is these two heights; else a line hits at random */
 static int host_collision_line(const float from[3], const float to[3], uint32_t flags, int32_t ignore,
                                openrac_line_hit* hit) {
     out("line %a %a %a -> %a %a %a flags %u ignore %d", from[0], from[1], from[2], to[0], to[1], to[2], flags, ignore);
     memset(hit, 0, sizeof *hit);
+    if (strcmp(current->name, "camera_small_things") == 0 || handovers()) {
+        const float z = to[2] > from[2] ? flat_ceiling : flat_floor;
+        hit->moby = -1;
+        hit->surface = 1;
+        hit->hit = (from[2] < z) != (to[2] < z);
+        for (int i = 0; i < 3 && hit->hit; ++i) {
+            hit->point[i] = i == 2 ? z : from[i] + (to[i] - from[i]) * (z - from[2]) / (to[2] - from[2]);
+        }
+        if (handovers() == 4 && (from[0] < flat_wall) != (to[0] < flat_wall)) {
+            const float share = (flat_wall - from[0]) / (to[0] - from[0]);
+            if (!hit->hit || share * fabsf(to[2] - from[2]) < fabsf(z - from[2])) {
+                hit->hit = 1;
+                for (int i = 0; i < 3; ++i) {
+                    hit->point[i] = from[i] + (to[i] - from[i]) * share;
+                }
+            }
+        }
+        return 0;
+    }
     hit->hit = (int)(rnd() % 2);
     hit->moby = -1;
     return 0;
@@ -687,8 +765,13 @@ static void game_motion(void) {
         call_planar(chance(40) ? 99999.0f : pick_float(-4.0f, 4.0f));
     }
 }
+static void follow_camera_step(void); /* (below) */
 static void game_camera(uint32_t cam) {
     out("orig camera %08x mem %08x", cam, fingerprint());
+    if (handovers()) {
+        follow_camera_step();
+        return;
+    }
     wrf(disc->blend_weight, pick_float(0.0f, 1.0f));
     wr16(CAM_VARS + 0x12, (uint16_t)pick_int(0, 9));
 }
@@ -1148,10 +1231,498 @@ static void quick_landing_tick(void) {
     wr16(FOLLOW_CAM + OMNI_CAMERA_KIND, 0);
 }
 
+/* The game stopped with the level still on the screen (mode word 4), as a message or another mod's pause does it: only
+ * the pad is read and the frame callbacks run, the hero, the camera and the level stand still. The mod's view must stay
+ * as it was, with no release and no new start (1.2.723). Ticks 30-49 in a jump, 150-169 standing. */
+static int game_stopped(void) {
+    return strcmp(current->name, "camera_game_stopped") == 0
+           && ((tick_no >= 30 && tick_no < 50) || (tick_no >= 150 && tick_no < 170));
+}
+
+/* The views the level holds the follow camera at (1.2.724), each a landing after a scene:
+ *   ticks 0-59    kind 23 takes hold a tick after the follow camera is back: shown (no camera_set) till he walks out (60);
+ *   ticks 90-99   the game shakes its camera by 0.25: the view shown is moved up by it;
+ *   ticks 120-139 kind 17 type 5 takes hold with the mod's camera his already: not shown;
+ *   ticks 140-219 a new level, then the same again: shown till he turns the camera (180), and not again (a scene, 200);
+ *   ticks 230-299 a new level, then kind 23: shown till he strafes (270);
+ * The level asks for a distance on ticks 100-110, for the trace's line. */
+#define HELD_VIEW_CAM 0x01F38000u
+#define CAMERA_DEFS 0x01F38100u
+#define SWING_PARAMS 0x01F38200u
+/* He stands still at the origin, 10 up; the game's camera behind him, on this level (-1: none), in play or in a scene. */
+static void stand_before_camera(float pitch, float back, float up, int level, int scene) {
+    const float rows[12] = {cosf(pitch), 0, sinf(pitch), 0, 0, 1, 0, 0, -sinf(pitch), 0, cosf(pitch), 0};
+    wr32(HERO(OMNI_HERO_STATE), 0);
+    wr32(HERO(OMNI_HERO_CONTROL_MODE), 0);
+    wr32(HERO(OMNI_HERO_MOBY), level < 0 ? 0u : HERO_MOBY);
+    level_loaded = level;
+    for (uint32_t i = 0; i < 12; ++i) {
+        wrf(FOLLOW_CAM + 4 * i, rows[i]);
+    }
+    wrf(FOLLOW_CAM + 0x30, -back);
+    wrf(FOLLOW_CAM + 0x34, 0.0f);
+    wrf(FOLLOW_CAM + 0x38, 10.0f + up);
+    wrf(disc->camera_yaw, 0.0f);
+    wr8(HERO(OMNI_HERO_VEHICLE_MODE), 0);
+    wr16(HERO(OMNI_HERO_AIR_FRAMES), 0);
+    wr8(HERO(OMNI_HERO_GRAVITY_MODE), 0);
+    wrf(HERO(OMNI_HERO_POS), 0.0f);
+    wrf(HERO(OMNI_HERO_POS + 4), 0.0f);
+    wrf(HERO(OMNI_HERO_POS + 8), 10.0f);
+    wrf(HERO(OMNI_HERO_LAST_GROUND_Z), 10.0f);
+    wrf(PAD(OMNI_PAD_ANALOG), 0.0f);
+    wrf(PAD(OMNI_PAD_ANALOG + 4), 0.0f);
+    wr32(disc->game_mode, scene ? 1u : 0u);
+    wr32(disc->follow_cam, FOLLOW_CAM);
+    wr16(FOLLOW_CAM + OMNI_CAMERA_KIND, 0);
+    wr32(CAM_VARS + OMNI_CAMERA_TURN_FLAGS, 0);
+    wrf(CAM_VARS + OMNI_CAMERA_DISTANCE_DEFAULT, 4.64f);
+}
+/* The level's volume camera that has the follow camera: its kind (0: none), a swing volume's type and turn. */
+static void level_volume(int kind, int type, float turn) {
+    wr32(disc->camera_defs, CAMERA_DEFS);
+    wr32(CAMERA_DEFS + OMNI_CAMERA_DEF_SIZE + OMNI_CAMERA_DEF_PARAMS, SWING_PARAMS);
+    wr16(SWING_PARAMS + OMNI_SWING_VOLUME_TYPE, (uint16_t)type);
+    wrf(SWING_PARAMS + OMNI_SWING_VOLUME_TURN, turn);
+    wr16(HELD_VIEW_CAM + OMNI_CAMERA_KIND, (uint16_t)kind);
+    wr16(HELD_VIEW_CAM + OMNI_CAMERA_DEF, 1);
+    wr32(CAM_VARS + OMNI_CAMERA_VOLUME, kind ? HELD_VIEW_CAM : 0u);
+}
+/* The controller's report, with only Strafe held or nothing (its second byte, its first bit; a pressed button reads 0). */
+static void hold_strafe(int held) {
+    for (int i = 0; i < pad_fn_count; ++i) {
+        uint8_t report[18];
+        memset(report, 0xFF, sizeof report);
+        memset(report + 4, 0x80, 4);
+        report[1] = held ? 0xFE : 0xFF;
+        pad_fns[i](pad_users[i], 0, report, (int)sizeof report);
+    }
+}
+static void landing_view_tick(void) {
+    const int t = tick_no;
+    const int loading = t < 10 || (t >= 140 && t < 150) || (t >= 230 && t < 240);
+    const int scene = loading || (t >= 200 && t < 205);
+    const int kind = (t >= 11 && t < 60) || t >= 240 ? 23 : (t >= 120 && t < 140) || (t >= 150 && t < 220) ? 17 : 0;
+    /* The game's camera: the held view 8 behind him, low and looking up; else 6 behind and 2 up, a little down. */
+    stand_before_camera(kind ? 0.2f : -0.2f, kind ? 8.0f : 6.0f, kind ? 1.0f : 2.0f, loading ? -1 : 1, scene);
+    wrf(PAD(OMNI_PAD_ANALOG), t >= 180 && t < 185 ? 1.0f : 0.0f);
+    level_volume(kind, 5, 0.0f);
+    wr16(CAM_VARS + OMNI_CAMERA_DISTANCE_ASKED, t >= 100 && t < 111);
+    wrf(CAM_VARS + OMNI_CAMERA_DISTANCE_GOAL, 7.0f);
+    const uint32_t shake = disc->game_camera + OMNI_GAME_CAMERA_SHAKE;
+    wrf(shake + OMNI_SHAKE_OFFSET, 0.25f);
+    wr32(shake + OMNI_SHAKE_LENGTH, t >= 90 && t < 100 ? 20u : 0u);
+    hold_strafe(t >= 270);
+}
+
+/* What a level asks of the follow camera (1.2.725), on Kerwan:
+ *   ticks 40-159  a ledge's box: 8 back, 4 up, turning the camera to look along +y as the game does (the turn builds up);
+ *   ticks 160-199 nothing: back to its own;
+ *   ticks 200-259 4 back, 4 up, the stick locked: a push on 205-214 turns nothing, strafing (240-259) takes none of it;
+ *   ticks 270-299 the same on a planet that isn't picked: none of it. */
+static void level_hints_tick(void) {
+    const int t = tick_no;
+    const int ledge = t >= 40 && t < 160, cave = t >= 200, loading = t < 10 || (t >= 260 && t < 270);
+    const float pi = 3.14159265f;
+    stand_before_camera(-0.2f, 6.0f, 2.0f, loading ? -1 : t < 260 ? 3 : 1, loading);
+    wrf(PAD(OMNI_PAD_ANALOG), (t >= 205 && t < 215) ? 1.0f : 0.0f);
+    level_volume(ledge || cave ? 17 : 0, ledge ? 1 : 0, ledge ? 8.0f : 0.0f);
+    wr16(CAM_VARS + OMNI_CAMERA_DISTANCE_ASKED, ledge || cave);
+    wrf(CAM_VARS + OMNI_CAMERA_DISTANCE_GOAL, ledge ? 8.0f : 4.0f);
+    wr16(CAM_VARS + OMNI_CAMERA_HEIGHT_ASKED, ledge || cave);
+    wrf(CAM_VARS + OMNI_CAMERA_HEIGHT_GOAL, 4.0f);
+    wr16(CAM_VARS + OMNI_CAMERA_LOOK_ASKED, 0);
+    wr32(CAM_VARS + OMNI_CAMERA_TURN_FLAGS, cave ? 3u : 0u);
+    wrf(CAM_VARS + OMNI_CAMERA_AUTO_PITCH, 0.0f);
+    for (uint32_t i = 0; i < 3; ++i) {
+        wrf(CAM_VARS + OMNI_CAMERA_PIVOT + 4 * i, i == 2 ? 10.0f : 0.0f);
+    }
+    wrf(CAM_VARS + OMNI_CAMERA_HEIGHT, 2.0f);
+    if (t < 10) { /* behind him (the mod turns it with its own camera, keeping its length) */
+        wrf(CAM_VARS + OMNI_CAMERA_ORBIT, -4.64f);
+        wrf(CAM_VARS + OMNI_CAMERA_ORBIT + 4, 0.0f);
+        wrf(CAM_VARS + OMNI_CAMERA_ORBIT + 8, 0.0f);
+    }
+    /* The game's own turn (set_follow_camera_angle_blend_from_direction), from the way its camera was left last tick. */
+    const float way = atan2f(-rdf(CAM_VARS + OMNI_CAMERA_ORBIT + 4), -rdf(CAM_VARS + OMNI_CAMERA_ORBIT));
+    const float left = remainderf(pi / 2 - way, 2 * pi);
+    const float share = fminf(1.0f, fabsf(left) / (pi / 2));
+    wrf(CAM_VARS + OMNI_CAMERA_AUTO_YAW, ledge ? copysignf(share * (2 - share), left) : 0.0f);
+    wrf(CAM_VARS + OMNI_CAMERA_AUTO_SPEED, 8.0f * pi / 180 * fminf(1.0f, (float)(t - 39) / 200));
+    hold_strafe(t >= 240 && t < 260);
+}
+
+/* The four small things vanilla's camera does (1.2.726). He stands at the origin, 10 up; the game's camera's record is as the
+ * mod left it, but where the game starts it afresh:
+ *   ticks 40-119  a ceiling 1.8 over the floor: the point looked from goes to half way between them (10.9, from 11.5);
+ *   ticks 150-179 what he stands on turns him by 0.02 a tick: the camera with him, but not while it is pushed (165-169);
+ *   tick 200      a teleporter: he stands elsewhere, facing +y, the game's camera behind him in a cut: so is the mod's;
+ *   tick 210      he is moved back, the game's camera left alone: the mod's too;
+ *   ticks 230-269 the fatal fall, half a unit a tick: the camera stops and watches him;
+ *   tick 270      the respawn, as the teleporter. */
+static float kept_record[20]; /* the game's camera's record when the last tick ended */
+static uint32_t kept_camera;  /* ...and which camera it ran (handovers_tick) */
+/* His state there, given again after his update (the sim's changes it at random). */
+static void small_things_state(void) {
+    const int falls = tick_no >= 230 && tick_no < 270;
+    wr32(HERO(OMNI_HERO_STATE), falls ? G1_STATE_FATAL_FALL : G1_STATE_IDLE);
+    wr32(HERO(OMNI_HERO_CONTROL_MODE), falls ? G1_MODE_FALL : G1_MODE_IDLE);
+}
+static void small_things_tick(void) {
+    const int t = tick_no, loading = t < 10, warped = t == 200 || t == 270, away = t >= 200 && t < 210;
+    stand_before_camera(-0.2f, 6.0f, 2.0f, loading ? -1 : 1, loading);
+    level_volume(0, 0, 0.0f);
+    flat_floor = t >= 230 && t < 270 ? -1000.0f : away ? 40.0f : 10.0f;
+    flat_ceiling = t >= 40 && t < 120 ? 11.8f : 1000.0f;
+    wrf(HERO(OMNI_HERO_POS), away ? 50.0f : 0.0f);
+    if (away) {
+        wrf(HERO(OMNI_HERO_POS + 8), 40.0f);
+    }
+    if (t >= 230 && t < 270) {
+        small_things_state();
+        wr16(HERO(OMNI_HERO_AIR_FRAMES), (uint16_t)(t - 229));
+        wrf(HERO(OMNI_HERO_POS + 8), 10.0f - 0.5f * (float)(t - 229));
+    }
+    if (t > 11) {
+        for (uint32_t i = 0; i < 20; ++i) {
+            wrf(FOLLOW_CAM + 4 * i, kept_record[i]);
+        }
+    }
+    if (warped) { /* behind him, facing +y */
+        const float rows[12] = {0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0};
+        for (uint32_t i = 0; i < 12; ++i) {
+            wrf(FOLLOW_CAM + 4 * i, rows[i]);
+        }
+        wr16(HERO(OMNI_HERO_AIR_FRAMES), 1);
+    }
+    wr16(FOLLOW_CAM + OMNI_CAMERA_HARD_CUT, 1);
+    wrf(CAM_VARS + OMNI_CAMERA_CARRY_YAW, t >= 150 && t < 180 ? 0.02f : 0.0f);
+    wrf(PAD(OMNI_PAD_ANALOG), t >= 165 && t < 170 ? 1.0f : 0.0f);
+    wr16(CAM_VARS + OMNI_CAMERA_DISTANCE_ASKED, 0);
+    wr16(CAM_VARS + OMNI_CAMERA_HEIGHT_ASKED, 0);
+    wr16(CAM_VARS + OMNI_CAMERA_LOOK_ASKED, 0);
+    hold_strafe(0);
+}
+
+/* Every handover (1.2.727), with a small copy of the game's own camera system under it: its follow camera, one other camera,
+ * its cut, blend and hand-off between them (SwitchCamera, Camera_CaptureTransform), and the picture it makes, which the mod's
+ * view is held over. Each tick writes the picture shown, for a script to measure its steps.
+ * The mod's camera on all the time (1):
+ *   tick 10       the level starts, the game's camera reset behind him: a cut;
+ *   ticks 50-89   first person, by a blend; back by a blend; 100-129 again, before the glide back has ended;
+ *   ticks 180-184 a scene elsewhere; then he is at another place, the camera reset: a cut;
+ *   ticks 210-239 a grind rail, its camera going with him; a hand-off at its end, him going on as fast to tick 279;
+ *   ticks 280-299 Strafe, over his shoulder; from 296 first person, by a blend.
+ * Only while Strafe is held (2), him running from tick 20 to 159:
+ *   ticks 40-79   Strafe; 88-119 again, before the view has eased back, the camera turned meanwhile;
+ *   ticks 160-179 first person; 190-204 Strafe, while the game still eases back from it;
+ *   ticks 240-299 Strafe, on metal (252-291) where the game's camera leans over and the mod's lets go.
+ * Over walls of it (4): walls_tick.
+ * On the Magneboots' metal (3), the mod's camera on all the time: on it in ticks 40-199, the game's camera leaning over with
+ *   it; 90-99 a crouch, 100-129 the wrench throw; 150-159 a gun fired standing. Nothing there may change the camera. */
+/* camera_on_walls' ticks: he begins to run, comes to the metal, hops, throws (15 ticks each), falls off, lands. */
+enum { WALLS_RUN = 12, WALLS_METAL = 62, WALLS_HOP = 102, WALLS_THROW = 192, WALLS_OFF = 212, WALLS_DOWN = 262 };
+static int walls_throws(void) { return tick_no >= WALLS_THROW && tick_no < WALLS_THROW + 15; }
+static int walls_looks(void) { return tick_no >= 132 && tick_no < 142; } /* first person, on the wall */
+static int walls_falls(void) { return tick_no >= WALLS_OFF && tick_no < WALLS_DOWN; }
+static int on_metal(void) {
+    return handovers() == 4 ? tick_no >= WALLS_METAL && tick_no < WALLS_OFF
+           : handovers() == 3 ? tick_no >= 40 && tick_no < 200 : handovers() == 2 && tick_no >= 252 && tick_no < 292;
+}
+static int metal_state(void) {
+    const int t = tick_no;
+    if (handovers() == 4) {
+        return walls_falls() ? 6 : walls_throws() ? 0x15 : t >= WALLS_HOP && t < WALLS_HOP + 15 ? 0x71 : on_metal() ? 0x3F : t >= WALLS_RUN ? 2 : 0;
+    }
+    if (handovers() != 3 || !on_metal()) {
+        return 0;
+    }
+    return t >= 90 && t < 100 ? 4 : t >= 100 && t < 130 ? 0x15 : t >= 150 && t < 160 ? 0x20 : t < 180 ? 0x3F : 0;
+}
+#define OTHER_CAM 0x01F39000u
+enum { SWITCH_CUT, SWITCH_BLEND, SWITCH_HANDOFF };
+static float him[3], him_was[3], him_before[3]; /* where he is, at the follow camera's last step, the tick before */
+static struct {
+    float from[6], now[6], t; /* an eye and a way each */
+} easing;
+
+static void view_rows(uint32_t at, uint32_t eye_at, const float eye[3], float yaw, float pitch, float roll) {
+    const float f[3] = {cosf(yaw) * cosf(pitch), sinf(yaw) * cosf(pitch), sinf(pitch)};
+    const float l[3] = {-sinf(yaw), cosf(yaw), 0.0f};
+    const float u[3] = {-sinf(pitch) * cosf(yaw), -sinf(pitch) * sinf(yaw), cosf(pitch)};
+    for (uint32_t i = 0; i < 3; ++i) {
+        wrf(at + 4 * i, f[i]);
+        wrf(at + 0x10 + 4 * i, l[i] * cosf(roll) + u[i] * sinf(roll));
+        wrf(at + 0x20 + 4 * i, u[i] * cosf(roll) - l[i] * sinf(roll));
+        wrf(eye_at + 4 * i, eye[i]);
+    }
+}
+static void switch_camera(uint32_t to, int how) {
+    const uint32_t from = rd32(disc->follow_cam), phase = disc->game_camera + OMNI_GAME_CAMERA_BLEND;
+    if (how == SWITCH_BLEND) {
+        wr16(phase, rd16(phase) == 0 ? 1 : 2);
+    } else if (how == SWITCH_HANDOFF) {
+        for (uint32_t i = 0; i < 16; ++i) {
+            wr32(to + 4 * i, rd32(from + 4 * i));
+        }
+    }
+    memcpy(him_was, him_before, sizeof him); /* (the follow camera goes on from where it is given the picture) */
+    wr16(from + OMNI_CAMERA_HARD_CUT, 0);
+    wr16(to + OMNI_CAMERA_HARD_CUT, how == SWITCH_CUT);
+    if (rd16(phase) == 1) { /* nothing was easing: from the last camera's own record; else from where the easing got to */
+        for (uint32_t i = 0; i < 3; ++i) {
+            easing.now[i] = rdf(from + 0x30 + 4 * i);
+            easing.now[3 + i] = rdf(from + 4 * i);
+        }
+    }
+    if (rd16(phase) == 1 || rd16(phase) == 2) {
+        memcpy(easing.from, easing.now, sizeof easing.from);
+        easing.t = 0.0f;
+        wr16(phase, 3);
+    }
+    wr32(disc->follow_cam, to);
+}
+/* The follow camera, inside the hook: it goes with him, turns by the stick unless told to leave it, and leans on metal. */
+static void follow_camera_step(void) {
+    const float yaw0 = atan2f(rdf(FOLLOW_CAM + 4), rdf(FOLLOW_CAM)), pitch = asinf(fmaxf(-1, fminf(1, rdf(FOLLOW_CAM + 8))));
+    const float turn = rd32(CAM_VARS + OMNI_CAMERA_TURN_FLAGS) & 1 ? 0.0f : 0.05f * rdf(PAD(OMNI_PAD_ANALOG));
+    const float x = rdf(FOLLOW_CAM + 0x30) - him_was[0], y = rdf(FOLLOW_CAM + 0x34) - him_was[1];
+    const float eye[3] = {him[0] + x * cosf(turn) - y * sinf(turn), him[1] + x * sinf(turn) + y * cosf(turn),
+                          rdf(FOLLOW_CAM + 0x38) + him[2] - him_was[2]};
+    view_rows(FOLLOW_CAM, FOLLOW_CAM + 0x30, eye, yaw0 + turn, pitch,
+              (handovers() == 2 && tick_no >= 252 && tick_no < 306) || (handovers() == 3 && tick_no >= 40 && tick_no < 214) ? 0.6f : 0.0f);
+    memcpy(him_was, him, sizeof him);
+}
+static int walls_mode(void) { return walls_falls() ? G1_MODE_FALL : walls_throws() ? G1_MODE_CROUCH : tick_no >= WALLS_RUN ? G1_MODE_RUN : 0; }
+/* camera_on_walls: in a room (floor 10, ceiling 30, a wall at x = 13, round corners of 3 between them) he runs along the
+ * floor, up the wall and back over the ceiling, 0.2 a tick, held by the metal from the first corner on; a hop on the wall, a
+ * look in first person (ten ticks), a wrench throw standing on the ceiling; then he falls off it to the floor. */
+static float walls_up[3];
+static void walls_tick(void) {
+    const int t = tick_no;
+    const float quarter = 3.0f * 1.5707963f;
+    float way = 0.2f * (float)(t < WALLS_RUN ? 0 : t < WALLS_THROW ? t - WALLS_RUN : t < WALLS_THROW + 15 ? WALLS_THROW - WALLS_RUN
+                              : t < WALLS_OFF ? t - 15 - WALLS_RUN : WALLS_OFF - 15 - WALLS_RUN), at[3] = {0.0f, 0.0f, 10.0f};
+    float up[3] = {0.0f, 0.0f, 1.0f};
+    if (way < 10.0f) {
+        at[0] = way;
+    } else if ((way -= 10.0f) < quarter) {
+        up[0] = -sinf(way / 3.0f), up[2] = cosf(way / 3.0f);
+        at[0] = 10.0f - 3.0f * up[0], at[2] = 13.0f - 3.0f * up[2];
+    } else if ((way -= quarter) < 14.0f) {
+        up[0] = -1.0f, up[2] = 0.0f;
+        at[0] = 13.0f, at[2] = 13.0f + way;
+    } else if ((way -= 14.0f) < quarter) {
+        up[0] = -cosf(way / 3.0f), up[2] = -sinf(way / 3.0f);
+        at[0] = 10.0f - 3.0f * up[0], at[2] = 27.0f - 3.0f * up[2];
+    } else {
+        up[0] = 0.0f, up[2] = -1.0f;
+        at[0] = 10.0f - (way - quarter), at[2] = 30.0f;
+    }
+    const float hop = t >= WALLS_HOP && t < WALLS_HOP + 15 ? 1.2f * sinf((float)(t - WALLS_HOP) / 15.0f * 3.1415927f) : 0.0f;
+    if (t >= WALLS_OFF) {
+        const float fell = 0.008f * (float)((t - WALLS_OFF + 1) * (t - WALLS_OFF + 1));
+        at[2] = walls_falls() ? 30.0f - fell : 10.0f;
+        up[0] = 0.0f, up[2] = 1.0f;
+    }
+    for (int i = 0; i < 3; ++i) {
+        at[i] += up[i] * hop;
+        wrf(HERO(OMNI_HERO_VELOCITY + 4 * (uint32_t)i), t > 0 ? at[i] - him[i] : 0.0f);
+        wrf(HERO(OMNI_HERO_GRAVITY_DIR + 4 * (uint32_t)i), -up[i]);
+        him[i] = at[i];
+        walls_up[i] = up[i];
+    }
+    flat_floor = 9.99f, flat_ceiling = 30.01f, flat_wall = 13.01f;
+    wr16(HERO(OMNI_HERO_AIR_FRAMES), hop > 0.0f ? (uint16_t)(t - WALLS_HOP + 1) : walls_falls() ? (uint16_t)(t - WALLS_OFF + 1) : 0);
+    wrf(PAD(OMNI_PAD_MOVE_STICK), 0.0f);
+    wrf(PAD(OMNI_PAD_MOVE_STICK + 4), t >= WALLS_RUN && !walls_throws() && t < WALLS_OFF ? -1.0f : 0.0f);
+}
+/* The camera reset behind him, facing `yaw`. */
+static void reset_camera(float yaw) {
+    const float eye[3] = {him[0] - 4.64f * cosf(yaw), him[1] - 4.64f * sinf(yaw), him[2] + 2.0f};
+    view_rows(FOLLOW_CAM, FOLLOW_CAM + 0x30, eye, yaw, -0.107f, 0.0f);
+    wr32(disc->follow_cam, FOLLOW_CAM);
+    wr16(FOLLOW_CAM + OMNI_CAMERA_HARD_CUT, 1);
+    wr16(disc->game_camera + OMNI_GAME_CAMERA_BLEND, 0);
+    memcpy(him_was, him, sizeof him);
+}
+static float handover_yaw(uint32_t cam) { return atan2f(rdf(cam + 4), rdf(cam)); }
+
+/* Before the tick: he, the level, the pad. */
+static void handovers_tick(void) {
+    const int t = tick_no, one = handovers() == 1, metal = handovers() >= 3, loading = t < 10, scene = loading || (one && t >= 180 && t < 185);
+    if (t == 0) {
+        memset(&easing, 0, sizeof easing);
+        memset(&picture, 0, sizeof picture);
+        picture.eye[0] = 500.0f, picture.forward[0] = picture.left[1] = picture.up[2] = 1.0f;
+        him[0] = him[1] = 0.0f, him[2] = 10.0f;
+        mods_holds = 0;
+    }
+    flat_floor = -1000.0f, flat_ceiling = 1000.0f;
+    memcpy(him_before, him, sizeof him);
+    if (one) {
+        if (t == 185) {
+            him[0] = 60.0f, him[1] = 40.0f;
+            memcpy(him_before, him, sizeof him);
+        }
+        him[1] += t >= 210 && t < 280 ? 0.3f : 0.0f;
+    } else if (handovers() == 4) {
+        /* (below) */
+    } else {
+        him[0] += t >= 20 && t < 160 ? 0.15f : 0.0f;
+    }
+    wr32(HERO(OMNI_HERO_STATE), (uint32_t)metal_state());
+    wr32(HERO(OMNI_HERO_CONTROL_MODE), handovers() == 4 ? (uint32_t)walls_mode() : 0);
+    wr32(HERO(OMNI_HERO_MOBY), loading ? 0u : HERO_MOBY);
+    level_loaded = loading ? -1 : 1;
+    wr8(HERO(OMNI_HERO_VEHICLE_MODE), 0);
+    wr16(HERO(OMNI_HERO_AIR_FRAMES), 0);
+    wr8(HERO(OMNI_HERO_GRAVITY_MODE), on_metal() ? (handovers() == 2 ? 2 : 1) : 0);
+    wrf(HERO(OMNI_HERO_GRAVITY_DIR), 0.0f), wrf(HERO(OMNI_HERO_GRAVITY_DIR + 4), 0.0f), wrf(HERO(OMNI_HERO_GRAVITY_DIR + 8), -1.0f);
+    if (handovers() == 3 && on_metal()) { /* (its metal leans as its game camera does) */
+        wrf(HERO(OMNI_HERO_GRAVITY_DIR + 4), sinf(0.6f)), wrf(HERO(OMNI_HERO_GRAVITY_DIR + 8), -cosf(0.6f));
+    }
+    if (handovers() == 4) {
+        walls_tick();
+    }
+    for (uint32_t i = 0; i < 3; ++i) {
+        wrf(HERO(OMNI_HERO_POS + 4 * i), him[i]);
+    }
+    wrf(HERO(OMNI_HERO_LAST_GROUND_Z), him[2]);
+    wrf(PAD(OMNI_PAD_ANALOG), !one && handovers() != 4 && t >= 80 && t < 88 ? 1.0f : 0.0f);
+    wrf(PAD(OMNI_PAD_ANALOG + 4), 0.0f);
+    wr32(disc->game_mode, scene ? 1u : 0u);
+    wr16(FOLLOW_CAM + OMNI_CAMERA_KIND, 0);
+    wr32(CAM_VARS + OMNI_CAMERA_TURN_FLAGS, 0);
+    wrf(CAM_VARS + OMNI_CAMERA_DISTANCE_DEFAULT, 4.64f);
+    wrf(CAM_VARS + OMNI_CAMERA_CARRY_YAW, 0.0f);
+    level_volume(0, 0, 0.0f);
+    wr16(CAM_VARS + OMNI_CAMERA_DISTANCE_ASKED, 0);
+    wr16(CAM_VARS + OMNI_CAMERA_HEIGHT_ASKED, 0);
+    wr16(CAM_VARS + OMNI_CAMERA_LOOK_ASKED, 0);
+    wr32(disc->game_camera + OMNI_GAME_CAMERA_SHAKE + OMNI_SHAKE_LENGTH, 0);
+    wr32(disc->game_camera + OMNI_GAME_CAMERA_SHAKE + OMNI_SHAKE_SIZE + OMNI_SHAKE_LENGTH, 0);
+    /* (what the random tick laid over the cameras, back) */
+    if (t > 0) {
+        for (uint32_t i = 0; i < 16; ++i) {
+            wrf(FOLLOW_CAM + 4 * i, kept_record[i]);
+        }
+        wr32(disc->follow_cam, kept_camera);
+    } else {
+        wr32(disc->follow_cam, FOLLOW_CAM);
+    }
+    if (t <= 10) {
+        reset_camera(0.0f);
+    } else if (one && t == 185) {
+        reset_camera(1.5707963f);
+    }
+    hold_strafe(one ? t >= 280 : !metal && ((t >= 40 && t < 80) || (t >= 88 && t < 120) || (t >= 190 && t < 205) || t >= 240));
+}
+/* The game's whole camera update (Camera_UpdateFrame): a switch, the camera's own update, the easing, the picture. */
+static void handovers_camera(void) {
+    const int t = tick_no, one = handovers() == 1;
+    const uint32_t g = disc->game_camera, phase = g + OMNI_GAME_CAMERA_BLEND;
+    const int first_person = one ? (t >= 50 && t < 90) || (t >= 100 && t < 130) || t >= 296 : handovers() == 4 ? walls_looks() : handovers() == 2 && t >= 160 && t < 180;
+    const int rail = one && t >= 210 && t < 240;
+    if (rd32(disc->game_mode) != 0) {
+        return;
+    }
+    const uint32_t now = rd32(disc->follow_cam);
+    if (first_person && now == FOLLOW_CAM) {
+        const float eye[3] = {him[0], him[1], him[2] + 1.3f};
+        if (handovers() == 4) { /* (his up is -x there, and he looks up the wall) */
+            const float off[3] = {him[0] - 1.3f, him[1], him[2]};
+            view_rows(OTHER_CAM, OTHER_CAM + 0x30, off, 0.0f, 1.5707963f, 0.0f);
+        } else {
+            view_rows(OTHER_CAM, OTHER_CAM + 0x30, eye, handover_yaw(FOLLOW_CAM), 0.0f, 0.0f);
+        }
+        wr16(OTHER_CAM + OMNI_CAMERA_KIND, 4);
+        switch_camera(OTHER_CAM, SWITCH_BLEND);
+    } else if (rail && now == FOLLOW_CAM) {
+        wr16(OTHER_CAM + OMNI_CAMERA_KIND, 3);
+        switch_camera(OTHER_CAM, SWITCH_HANDOFF);
+    } else if (!first_person && !rail && now == OTHER_CAM) {
+        switch_camera(FOLLOW_CAM, t == 240 && one ? SWITCH_HANDOFF : SWITCH_BLEND);
+    }
+    if (rd32(disc->follow_cam) == FOLLOW_CAM) {
+        ((void (*)(uint32_t))TOP(H_CAMERA))(FOLLOW_CAM);
+    } else if (rail) {
+        wrf(OTHER_CAM + 0x34, rdf(OTHER_CAM + 0x34) + 0.3f);
+    }
+    const uint32_t cam = rd32(disc->follow_cam);
+    if (rd16(phase) == 3) {
+        easing.t += 0.018f;
+        const float w = easing.t >= 1.0f ? 1.0f : easing.t * easing.t * (3.0f - 2.0f * easing.t);
+        float len = 0.0f;
+        for (uint32_t i = 0; i < 3; ++i) {
+            easing.now[i] = easing.from[i] + (rdf(cam + 0x30 + 4 * i) - easing.from[i]) * w;
+            easing.now[3 + i] = easing.from[3 + i] + (rdf(cam + 4 * i) - easing.from[3 + i]) * w;
+            len += easing.now[3 + i] * easing.now[3 + i];
+        }
+        view_rows(g + OMNI_GAME_CAMERA_ROWS, g + OMNI_GAME_CAMERA_EYE, easing.now, atan2f(easing.now[4], easing.now[3]),
+                  asinf(easing.now[5] / sqrtf(len)), 0.0f);
+        if (w >= 1.0f) {
+            wr16(phase, 0);
+        }
+    } else {
+        for (uint32_t i = 0; i < 12; ++i) {
+            wrf(g + OMNI_GAME_CAMERA_ROWS + 4 * i, rdf(cam + 4 * i));
+        }
+        for (uint32_t i = 0; i < 3; ++i) {
+            wrf(g + OMNI_GAME_CAMERA_EYE + 4 * i, rdf(cam + 0x30 + 4 * i));
+        }
+    }
+}
+/* The tick done: the picture drawn. */
+static void handovers_picture(void) {
+    const uint32_t g = disc->game_camera;
+    if (mods_holds) {
+        picture = mods_set;
+    } else {
+        for (uint32_t i = 0; i < 3; ++i) {
+            picture.eye[i] = rd32(disc->game_mode) ? 500.0f : rdf(g + OMNI_GAME_CAMERA_EYE + 4 * i);
+            picture.forward[i] = rdf(g + OMNI_GAME_CAMERA_ROWS + 4 * i);
+            picture.left[i] = rdf(g + OMNI_GAME_CAMERA_ROWS + 0x10 + 4 * i);
+            picture.up[i] = rdf(g + OMNI_GAME_CAMERA_ROWS + 0x20 + 4 * i);
+        }
+    }
+    out("picture %s eye %.4f %.4f %.4f way %.5f %.5f %.5f left %.5f %.5f %.5f him %.3f %.3f %.3f", mods_holds ? "mods" : "game",
+        picture.eye[0], picture.eye[1], picture.eye[2], picture.forward[0], picture.forward[1], picture.forward[2],
+        picture.left[0], picture.left[1], picture.left[2], him[0], him[1], him[2]);
+}
+
 static void play_tick(void) {
+    if (game_stopped()) {
+        out("(stopped)");
+        wr32(disc->game_mode, 4);
+        ((void (*)(uint32_t, uint32_t, int32_t))TOP(H_PAD))(disc->pad, 0x00100000u, 18);
+        for (int i = 0; i < frame_fn_count; ++i) {
+            frame_fns[i](frame_users[i]);
+        }
+        return;
+    }
     lay_out_tick();
+    if (strcmp(current->name, "camera_game_stopped") == 0) {
+        quick_landing_tick();
+    }
     if (strcmp(current->name, "camera_quick_landing") == 0) {
         quick_landing_tick();
+    }
+    int landing = strcmp(current->name, "camera_landing_view") == 0;
+    if (landing) {
+        landing_view_tick();
+    }
+    if (strcmp(current->name, "camera_level_hints") == 0) {
+        level_hints_tick();
+        landing = 1; /* (its own pad reports) */
+    }
+    if (strcmp(current->name, "camera_small_things") == 0) {
+        small_things_tick();
+        landing = 1;
+    }
+    if (handovers()) {
+        handovers_tick();
+        landing = 1;
     }
     if (strcmp(current->name, "ghost_wrench") == 0) {
         wr32(HERO(OMNI_HERO_ITEM_ID), 8);
@@ -1165,7 +1736,7 @@ static void play_tick(void) {
     }
     snapshot();
 
-    if (pad_fn && chance(60)) {
+    if (pad_fn && !landing && chance(60)) {
         raw_report();
     }
     /* The pad: sometimes another pad's report, which the mod must leave alone. */
@@ -1175,8 +1746,20 @@ static void play_tick(void) {
     }
     ((void (*)(void))TOP(H_ADVANCE))();
     ((void (*)(void))TOP(H_HERO_UPDATE))();
-    ((void (*)(uint32_t))TOP(H_CAMERA))(FOLLOW_CAM);
+    if (strcmp(current->name, "camera_small_things") == 0) {
+        small_things_state();
+    }
+    if (handovers()) {
+        wr32(HERO(OMNI_HERO_STATE), (uint32_t)metal_state()); /* (the sim's hero update changes them at random) */
+        wr32(HERO(OMNI_HERO_CONTROL_MODE), handovers() == 4 ? (uint32_t)walls_mode() : 0);
+        handovers_camera();
+    } else {
+        ((void (*)(uint32_t))TOP(H_CAMERA))(FOLLOW_CAM);
+    }
     ((void (*)(void))TOP(H_LEVEL))();
+    if (handovers()) {
+        handovers_picture();
+    }
     if (chance(15)) {
         out("blaster -> %08x", ((uint32_t(*)(int32_t, uint32_t, uint32_t, uint32_t))TOP(H_BLASTER))(1, 2, 3, 4));
         out("ryno -> %08x", ((uint32_t(*)(uint32_t, uint32_t, uint32_t, float, float, float))TOP(H_RYNO))(1, 2, 3, 0.5f,
@@ -1186,6 +1769,10 @@ static void play_tick(void) {
     for (int i = 0; i < frame_fn_count; ++i) {
         frame_fns[i](frame_users[i]);
     }
+    for (uint32_t i = 0; i < 20; ++i) {
+        kept_record[i] = rdf(FOLLOW_CAM + 4 * i);
+    }
+    kept_camera = rd32(disc->follow_cam);
     draw_overlay();
     report_changes();
 }
@@ -1208,6 +1795,7 @@ static void run_combo(LoadCall load, const omni_disc* d, const combo* c, uint64_
     define_points();
     pad_fn = NULL;
     pad_user = NULL;
+    pad_fn_count = 0;
     frame_fn_count = 0;
     overlay_fn = NULL;
     moby_gate = NULL;
@@ -1297,6 +1885,7 @@ int main(int argc, char** argv) {
     clear_env("OPENRAC_UYA_MOVEMENT_TEST_CAMERA");
     clear_env("OPENRAC_UYA_MOVEMENT_TEST_SWITCHES");
     clear_env("OPENRAC_UYA_MOVEMENT_TRACE");
+    set_env("OPENRAC_UYA_MOVEMENT_NO_PAD"); /* never the real controller on the desk (triggers.h) */
 
     openrac_mod_info info;
     memset(&info, 0, sizeof info);

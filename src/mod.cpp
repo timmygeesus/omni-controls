@@ -24,3 +24,6 @@ void start(openrac::Mod& mod) {
 }  // namespace
 
 OPENRAC_MOD_CPP(OMNI_CONTROLS_ID, OMNI_CONTROLS_VERSION, start)
+
+// OpenRAC calls it as the program ends.
+extern "C" OPENRAC_MOD_EXPORT void openrac_mod_unload(void) { omni_controls::rac1::unload(); }
