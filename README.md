@@ -1,5 +1,11 @@
 # Omni Controls
 
+# **STILL IN DEVELOPMENT. NOT FINISHED YET.**
+
+**This isn't fully finished and has a lot of polishing to do. There are some issues with the camera, and
+perhaps some compatibility issues with other mods. I've tried my hardest to consider many different
+circumstances, but bugs will still happen.**
+
 An OpenRAC mod for Ratchet & Clank (PS2, PAL and NTSC-U) that makes the first game control more like
 the later ones. Almost every feature has its own setting. Made for a controller; keyboard and mouse
 work too.
